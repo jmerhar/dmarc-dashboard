@@ -58,6 +58,9 @@ THRESHOLDS: tuple[Threshold, ...] = (
         "baseline_days", "Days of history new sources and spikes are compared with", 14, 3, 90
     ),
     Threshold("readiness_days", "Days of traffic enforcement readiness is judged on", 30, 7, 365),
+    Threshold(
+        "alert_window_days", "Days of reports alignment problems are looked for in", 7, 1, 60
+    ),
     Threshold("no_report_days", "Days without any report for a domain before an alert", 3, 1, 60),
     Threshold("fetch_failures", "Failed fetches in a row before an alert", 3, 1, 100),
 )
