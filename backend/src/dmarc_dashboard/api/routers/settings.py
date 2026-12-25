@@ -16,6 +16,7 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException, status
 from jigkit.notify import redact_url
 from sqlalchemy import delete
+from sqlalchemy.orm.attributes import flag_modified
 
 from ...appconfig import load_config, mailbox_configured, read_config, unreadable_secrets
 from ...enrich import GEO_ATTRIBUTION
@@ -223,6 +224,9 @@ async def save_alerts(body: AlertsIn, db: DbDep) -> AlertsOut:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(problem)) from None
     if body.notify_url is not None:
         config.notify_url = body.notify_url.strip() or None
+        # An unreadable stored URL loads as None, so assigning None is no change to SQLAlchemy;
+        # marking it makes the clearing write NULL over the ciphertext.
+        flag_modified(config, "notify_url")
     config.notify_resolved = body.notify_resolved
     await db.flush()
     return alerts_out(config, await unreadable_secrets(db, config))

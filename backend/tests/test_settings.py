@@ -280,6 +280,11 @@ async def test_secrets_stored_under_a_lost_key_are_asked_for_again(
 
     kept = await client.put("/api/settings/alerts", json={"notify_url": None})
     assert kept.json()["notify_url_unreadable"] is True
+    cleared = await client.put("/api/settings/alerts", json={"notify_url": ""})
+    assert (cleared.json()["notify_url_unreadable"], cleared.json()["notify_url_set"]) == (
+        False,
+        False,
+    )
     entered = await client.put("/api/settings/mailbox", json=MAILBOX)
     url = await client.put("/api/settings/alerts", json={"notify_url": "ntfy://b.example/y"})
     assert (entered.json()["configured"], entered.json()["password_unreadable"]) == (True, False)
