@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from dmarc_dashboard.analysis import Scope, Thresholds
 from dmarc_dashboard.analysis.coverage import (
+    Gap,
     ReportOverlap,
     dkim_selectors,
     reporter_coverage,
@@ -89,7 +90,7 @@ async def test_reporter_coverage(db: AsyncSession) -> None:
     )
     assert (google.first_begin, google.last_begin) == (DAY, DAY + timedelta(days=3, hours=12))
     assert google.last_end == DAY + timedelta(days=4, hours=12)
-    assert google.gap_days == [day(2)]
+    assert (google.regularity, google.gaps) == (0.8, [Gap(day(2), day(2), 1)])
     assert google.overlaps == [
         ReportOverlap(
             "g2", "g2-again", DAY + timedelta(days=1), DAY + timedelta(days=2, seconds=-1), True
@@ -102,7 +103,7 @@ async def test_reporter_coverage(db: AsyncSession) -> None:
             False,
         ),
     ]
-    assert (yahoo.org_name, yahoo.messages, yahoo.daily, yahoo.gap_days, yahoo.overlaps) == (
+    assert (yahoo.org_name, yahoo.messages, yahoo.daily, yahoo.gaps, yahoo.overlaps) == (
         "yahoo.com",
         20,
         False,
@@ -112,6 +113,28 @@ async def test_reporter_coverage(db: AsyncSession) -> None:
     (weekly,) = net.reporters
     assert (weekly.reports, weekly.messages, weekly.daily) == (3, 0, False)
     asdict(com)
+
+
+async def test_gaps_are_runs_of_missing_days_latest_first(db: AsyncSession) -> None:
+    build = Builder(db)
+    for offset in (*range(9), 11, 12, 15, 16):
+        await build.report("example.com", begin=DAY + timedelta(days=offset))
+    for offset in (0, 5):
+        await build.report(
+            "example.net", org="sometimes.example", begin=DAY + timedelta(days=offset)
+        )
+
+    com, net = await reporter_coverage(db)
+
+    (regular,) = com.reporters
+    assert regular.regularity == 0.765
+    assert regular.gaps == []
+    for offset in (9, 10):
+        await build.report("example.com", begin=DAY + timedelta(days=offset))
+    (regular,) = (await reporter_coverage(db))[0].reporters
+    assert regular.gaps == [Gap(day(13), day(14), 2)]
+    (sometimes,) = net.reporters
+    assert (sometimes.regularity, sometimes.gaps) == (0.333, [])
 
 
 async def test_reporter_coverage_thresholds_and_scope(db: AsyncSession) -> None:

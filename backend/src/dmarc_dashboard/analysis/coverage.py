@@ -49,6 +49,15 @@ class ReportOverlap:
 
 
 @dataclass(frozen=True)
+class Gap:
+    """Days in a row without a report from a reporter that usually sends one."""
+
+    first: date
+    last: date
+    days: int
+
+
+@dataclass(frozen=True)
 class ReporterCoverage:
     """One reporter's reports on one domain."""
 
@@ -58,9 +67,14 @@ class ReporterCoverage:
     first_begin: datetime
     last_begin: datetime
     last_end: datetime
+    #: Whether its reports each cover a day or less.
     daily: bool
-    #: Days without a report between its first and last; only for daily reporters.
-    gap_days: list[date]
+    #: Days with a report over the days from its first report to its last.
+    regularity: float
+    #: Runs of days without a report, latest first, for a daily reporter that reports on most
+    #: days (:data:`REGULAR`). Receivers report only days they received mail on, so for others a
+    #: day without a report says nothing.
+    gaps: list[Gap]
     overlaps: list[ReportOverlap]
 
 
@@ -117,6 +131,12 @@ class _ReportRow:
     messages: int
 
 
+#: The share of days a reporter must report on for a day without one to count as a gap.
+REGULAR = 0.8
+#: Gaps listed per reporter.
+MAX_GAPS = 20
+
+
 def _covered_days(begin: datetime, end: datetime) -> list[date]:
     """The UTC days a report covers."""
     last = max(end - timedelta(seconds=1), begin).date()
@@ -137,14 +157,21 @@ def reporter_coverage_of(
         len(reports) >= thresholds.daily_min_reports
         and statistics.median(item.end - item.begin for item in reports) <= _DAILY
     )
-    gaps: list[date] = []
-    if daily:
-        covered = {day for item in reports for day in _covered_days(item.begin, item.end)}
+    covered = {day for item in reports for day in _covered_days(item.begin, item.end)}
+    span = (max(covered) - min(covered)).days + 1
+    regularity = len(covered) / span
+    gaps: list[Gap] = []
+    if daily and regularity >= REGULAR:
+        run: list[date] = []
         day = min(covered)
-        while day < max(covered):
+        while day <= max(covered):
             if day not in covered:
-                gaps.append(day)
+                run.append(day)
+            elif run:
+                gaps.append(Gap(run[0], run[-1], len(run)))
+                run = []
             day += timedelta(days=1)
+        gaps.reverse()
     overlaps = []
     reach = reports[0]
     for item in reports[1:]:
@@ -168,7 +195,8 @@ def reporter_coverage_of(
         last_begin=reports[-1].begin,
         last_end=max(item.end for item in reports),
         daily=daily,
-        gap_days=gaps,
+        regularity=round(regularity, 3),
+        gaps=gaps[:MAX_GAPS],
         overlaps=overlaps,
     )
 
