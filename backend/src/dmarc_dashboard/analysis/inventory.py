@@ -166,7 +166,7 @@ def _advise_domain(domain: str, rows: Sequence[Row], legitimate: bool | None) ->
                 {"domain": domain},
             )
         )
-    if legitimate is True and 0 < aligned < messages:
+    if legitimate is True and aligned < messages:
         found.append(
             Advice(
                 "legitimate_failing",

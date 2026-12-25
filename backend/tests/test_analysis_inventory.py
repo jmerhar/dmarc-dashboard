@@ -221,7 +221,15 @@ async def test_labels_rename_and_judge(db: AsyncSession) -> None:
                 ),
             ],
         ),
-        ("ip:192.0.2.70", []),
+        (
+            "ip:192.0.2.70",
+            [
+                (
+                    "legitimate_failing",
+                    "Marked legitimate but 6 of 6 messages failed DMARC for example.com",
+                )
+            ],
+        ),
         ("c.esp4.example.net", []),
         (
             "ip:192.0.2.90",
