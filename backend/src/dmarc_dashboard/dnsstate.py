@@ -4,17 +4,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .dns_checks import DmarcParseError, parse_dmarc
 from .models import DnsCheck, Domain
 
 
+async def followed_domains(db: AsyncSession) -> list[Domain]:
+    """The domains not ignored, by name: the ones whose records are checked and alerted on."""
+    query = select(Domain).where(Domain.ignored.is_(False)).order_by(Domain.name)
+    return list((await db.execute(query)).scalars())
+
+
 async def latest_dns_checks(
-    db: AsyncSession, domain_ids: list[int] | None = None
+    db: AsyncSession, domain_ids: list[int] | None = None, *, followed_only: bool = False
 ) -> list[tuple[str, DnsCheck]]:
-    """Each domain's most recent DNS check, with the domain's name, by name."""
+    """Each domain's most recent DNS check, with the domain's name, by name.
+
+    ``followed_only`` leaves out ignored domains, whose earlier checks are kept.
+    """
     latest = select(DnsCheck.domain_id, func.max(DnsCheck.id).label("id")).group_by(
         DnsCheck.domain_id
     )
@@ -25,6 +34,7 @@ async def latest_dns_checks(
         select(Domain.name, DnsCheck)
         .join(newest, newest.c.domain_id == Domain.id)
         .join(DnsCheck, DnsCheck.id == newest.c.id)
+        .where(Domain.ignored.is_(False) if followed_only else true())
         .order_by(Domain.name)
     )
     return [(name, check) for name, check in rows.all()]

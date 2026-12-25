@@ -29,7 +29,7 @@ up: ## Build and start the production stack
 down: ## Stop the stack, keeping the data
 	docker compose down
 
-logs: ## Follow the container's log
+logs: ## Follow the containers' logs
 	docker compose logs -f
 
 shell: ## Open a shell in the running container

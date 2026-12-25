@@ -11,10 +11,10 @@ from typing import Any, Literal
 from jigkit.db import session_scope
 from jigkit.models import utcnow
 from jigkit.notify import Sender
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ..appconfig import load_config
+from ..appconfig import read_config
 from ..models import Alert, Domain
 
 logger = logging.getLogger(__name__)
@@ -111,15 +111,27 @@ def compose(alerts: list[Alert], heading: str) -> str:
     return "\n".join(lines)
 
 
-async def notify(db: AsyncSession, sender: Sender, outcome: Outcome, now: datetime) -> None:
-    """Send what needs sending: open alerts not yet notified, and resolutions if wanted.
+@dataclass(frozen=True)
+class Pending:
+    """The notifications one evaluation sends, composed while the alerts were read."""
 
-    Acknowledged alerts are not sent. An alert whose notification fails stays unnotified and is
-    sent with the next evaluation's.
+    url: str
+    #: The open alerts not notified yet, and the notification listing them.
+    alert_ids: list[int]
+    new_body: str | None
+    #: The resolutions to send; None when there are none or they are not wanted.
+    resolved_body: str | None
+
+
+async def pending_notifications(db: AsyncSession, outcome: Outcome) -> Pending | None:
+    """What needs sending: open alerts not yet notified, and resolutions if wanted.
+
+    Acknowledged alerts are not sent. None when notifications are off, or their URL could not be
+    read (see :func:`dmarc_dashboard.appconfig.unreadable_secrets`).
     """
-    config = await load_config(db)
+    config = await read_config(db)
     if not config.notify_url:
-        return
+        return None
     pending = list(
         (
             await db.execute(
@@ -127,20 +139,45 @@ async def notify(db: AsyncSession, sender: Sender, outcome: Outcome, now: dateti
             )
         ).scalars()
     )
+    new_body = None
     if pending:
         count = len(pending)
-        heading = f"{count} new DMARC alert{'s' if count != 1 else ''}:"
-        if await sender.send([config.notify_url], TITLE, compose(pending, heading)):
-            for alert in pending:
-                alert.notified_at = now
-        else:
-            logger.warning("the notification of %d alerts was not accepted", count)
+        new_body = compose(pending, f"{count} new DMARC alert{'s' if count != 1 else ''}:")
     resolved = [alert for alert in outcome.resolved if alert.notified_at is not None]
+    resolved_body = None
     if config.notify_resolved and resolved:
         count = len(resolved)
-        heading = f"{count} DMARC alert{'s' if count != 1 else ''} resolved:"
-        if not await sender.send([config.notify_url], TITLE, compose(resolved, heading)):
-            logger.warning("the notification of %d resolved alerts was not accepted", count)
+        resolved_body = compose(
+            resolved, f"{count} DMARC alert{'s' if count != 1 else ''} resolved:"
+        )
+    return Pending(config.notify_url, [alert.id for alert in pending], new_body, resolved_body)
+
+
+async def send(sender: Sender, pending: Pending) -> bool:
+    """Send ``pending``'s notifications; whether the new alerts' one was accepted.
+
+    Runs outside any transaction: a notification service can take seconds to answer, and the
+    database's write lock must not wait for it.
+    """
+    accepted = False
+    if pending.new_body is not None:
+        accepted = await sender.send([pending.url], TITLE, pending.new_body)
+        if not accepted:
+            logger.warning("the notification of %d alerts was not accepted", len(pending.alert_ids))
+    if pending.resolved_body is not None and not await sender.send(
+        [pending.url], TITLE, pending.resolved_body
+    ):
+        logger.warning("the notification of resolved alerts was not accepted")
+    return accepted
+
+
+async def mark_notified(db: AsyncSession, alert_ids: list[int], now: datetime) -> None:
+    """Record that the alerts were notified, unless something did meanwhile."""
+    await db.execute(
+        update(Alert)
+        .where(Alert.id.in_(alert_ids), Alert.notified_at.is_(None))
+        .values(notified_at=now)
+    )
 
 
 async def evaluate(
@@ -149,7 +186,13 @@ async def evaluate(
     *,
     clock: Callable[[], datetime] = utcnow,
 ) -> Outcome:
-    """Gather the conditions that hold, reconcile the alerts with them, and notify."""
+    """Gather the conditions that hold, reconcile the alerts with them, and notify.
+
+    The reconciliation is one short writing transaction and the sending happens after it has
+    committed, so the fetcher and the web application can write while a notification is on its
+    way. Alerts are marked notified in a second short transaction once the service accepted
+    them; ones it refused stay unnotified and go with the next evaluation's.
+    """
     from .conditions import gather
 
     now = clock()
@@ -157,7 +200,10 @@ async def evaluate(
         conditions = await gather(db, now)
     async with session_scope(sessionmaker, write=True) as db:
         outcome = await reconcile(db, conditions, now)
-        await notify(db, sender, outcome, now)
+        pending = await pending_notifications(db, outcome)
+    if pending is not None and await send(sender, pending):
+        async with session_scope(sessionmaker, write=True) as db:
+            await mark_notified(db, pending.alert_ids, now)
     if outcome.opened or outcome.reopened or outcome.resolved:
         logger.info(
             "alerts: %d opened, %d reopened, %d resolved",

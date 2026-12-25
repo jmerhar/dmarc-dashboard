@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
+import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from jigkit.db import create_engine, create_sessionmaker, session_scope
 from jigkit.testing.notify import RecordingSender
 from sqlalchemy import select, text
 
+from dmarc_dashboard.config import Settings
 from dmarc_dashboard.mail.base import FolderCount, MailAuthError, MailError
-from dmarc_dashboard.models import FetchRequest
+from dmarc_dashboard.models import FetchRequest, MailCursor
+from dmarc_dashboard.vault import KEY_FILE, VAULT
 
 MAILBOX = {
     "host": " imap.example.com ",
@@ -93,14 +100,72 @@ async def test_saving_again_without_a_password_keeps_the_old_one(client, user, m
     await client.put("/api/settings/mailbox", json=MAILBOX)
     again = await client.put(
         "/api/settings/mailbox",
-        json={**MAILBOX, "password": None, "port": 143, "security": "starttls"},
+        json={**MAILBOX, "password": None, "host": "IMAP.example.com", "folders": ["Reports"]},
     )
     tested = await client.post("/api/settings/mailbox/test", json={**MAILBOX, "password": None})
 
     assert again.json()["password_set"] is True
-    assert (again.json()["port"], again.json()["security"]) == (143, "starttls")
+    assert again.json()["folders"] == ["Reports"]
     assert tested.json()["ok"] is True
     assert mailbox.configs[-1].password == "app password 1"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"host": "attacker.example"},
+        {"port": 143},
+        {"security": "starttls"},
+        {"username": "someone@example.com"},
+    ],
+)
+async def test_the_saved_password_goes_only_to_its_own_server(
+    client, user, mailbox, change: dict
+) -> None:
+    await client.put("/api/settings/mailbox", json=MAILBOX)
+    body = {**MAILBOX, **change, "password": None}
+
+    tested = await client.post("/api/settings/mailbox/test", json=body)
+    saved = await client.put("/api/settings/mailbox", json=body)
+    given = await client.put("/api/settings/mailbox", json={**body, "password": "other"})
+
+    assert (tested.status_code, tested.json()["detail"]) == (422, "password_required")
+    assert (saved.status_code, saved.json()["detail"]) == (422, "password_required")
+    assert mailbox.configs == []
+    assert given.status_code == 200
+
+
+async def cursors(app: FastAPI) -> list[str]:
+    """The folders the fetcher has a cursor for."""
+    async with session_scope(app.state.services.sessionmaker) as db:
+        return list((await db.execute(select(MailCursor.folder))).scalars())
+
+
+async def add_cursor(app: FastAPI) -> None:
+    """Pretend the fetcher has read INBOX up to some message."""
+    async with session_scope(app.state.services.sessionmaker, write=True) as db:
+        db.add(MailCursor(folder="INBOX", uidvalidity=7, last_uid=40))
+
+
+@pytest.mark.parametrize(
+    ("change", "forgets"),
+    [
+        ({"folders": ["INBOX", "Other"], "port": 143}, False),
+        ({"host": "IMAP.EXAMPLE.COM"}, False),
+        ({"host": "imap.elsewhere.example"}, True),
+        ({"username": "other@example.com"}, True),
+    ],
+)
+async def test_another_mailbox_is_read_from_its_start(
+    client, user, app: FastAPI, change: dict, forgets: bool
+) -> None:
+    await client.put("/api/settings/mailbox", json=MAILBOX)
+    await add_cursor(app)
+
+    saved = await client.put("/api/settings/mailbox", json={**MAILBOX, **change})
+
+    assert saved.status_code == 200, saved.text
+    assert await cursors(app) == ([] if forgets else ["INBOX"])
 
 
 async def test_a_first_save_needs_a_password(client, user) -> None:
@@ -140,11 +205,86 @@ async def test_a_connection_test_counts_the_folders(client, user, mailbox) -> No
         "auth_failed": False,
         "problem": None,
         "folders": [
-            {"folder": "INBOX", "exists": True, "candidates": 5},
-            {"folder": "Missing", "exists": False, "candidates": 7},
+            {"folder": "INBOX", "exists": True, "candidates": 5, "target": False},
+            {"folder": "Missing", "exists": False, "candidates": 7, "target": False},
         ],
     }
     assert (await client.get("/api/settings")).json()["mailbox"]["configured"] is False
+
+
+@pytest.mark.parametrize(
+    ("target", "folders", "ok"),
+    [
+        (" Done ", [("INBOX", False), ("Done", True)], True),
+        ("INBOX", [("INBOX", True)], True),
+        ("Missing", [("INBOX", False), ("Missing", True)], False),
+    ],
+)
+async def test_a_connection_test_checks_the_folder_messages_move_to(
+    client, user, mailbox, target: str, folders: list, ok: bool
+) -> None:
+    body = {**MAILBOX, "folders": ["INBOX"], "after_fetch": "move", "after_fetch_folder": target}
+    response = await client.post("/api/settings/mailbox/test", json=body)
+
+    assert response.json()["ok"] is ok
+    assert [(f["folder"], f["target"]) for f in response.json()["folders"]] == folders
+
+
+async def test_a_folder_named_for_moving_is_not_checked_when_messages_stay(
+    client, user, mailbox
+) -> None:
+    body = {**MAILBOX, "folders": ["INBOX"], "after_fetch": "read", "after_fetch_folder": "Done"}
+    response = await client.post("/api/settings/mailbox/test", json=body)
+
+    assert [f["folder"] for f in response.json()["folders"]] == ["INBOX"]
+
+
+async def test_an_empty_password_is_no_mailbox(client, user) -> None:
+    saved = await client.put("/api/settings/mailbox", json={**MAILBOX, "password": ""})
+
+    assert (saved.json()["configured"], saved.json()["password_set"]) == (False, False)
+    again = await client.put("/api/settings/mailbox", json={**MAILBOX, "password": None})
+    assert (again.status_code, again.json()["detail"]) == (422, "password_required")
+
+
+@pytest.fixture
+def lose_the_key(settings: Settings) -> Iterator[Callable[[], None]]:
+    """Replace the vault's key, as a lost or regenerated key file would; the old one comes back."""
+    yield lambda: VAULT.configure("a key that encrypted nothing here")
+    VAULT.load(settings.data_dir / KEY_FILE)
+
+
+async def test_secrets_stored_under_a_lost_key_are_asked_for_again(
+    client, user, mailbox, lose_the_key
+) -> None:
+    await client.put("/api/settings/mailbox", json=MAILBOX)
+    await client.put("/api/settings/alerts", json={"notify_url": "ntfy://a.example/x"})
+    lose_the_key()
+
+    settings = (await client.get("/api/settings")).json()
+    tested = await client.post("/api/settings/mailbox/test", json={**MAILBOX, "password": None})
+    test_sent = await client.post("/api/settings/alerts/test", json={})
+
+    box = settings["mailbox"]
+    assert (box["configured"], box["password_set"], box["password_unreadable"]) == (
+        False,
+        False,
+        True,
+    )
+    assert box["status"] == "password_unreadable"
+    assert "key file" in box["error"]
+    assert settings["alerts"]["notify_url_unreadable"] is True
+    assert settings["alerts"]["notify_url_set"] is False
+    assert (tested.status_code, tested.json()["detail"]) == (422, "password_required")
+    assert (test_sent.status_code, test_sent.json()["detail"]) == (404, "notifications_off")
+
+    kept = await client.put("/api/settings/alerts", json={"notify_url": None})
+    assert kept.json()["notify_url_unreadable"] is True
+    entered = await client.put("/api/settings/mailbox", json=MAILBOX)
+    url = await client.put("/api/settings/alerts", json={"notify_url": "ntfy://b.example/y"})
+    assert (entered.json()["configured"], entered.json()["password_unreadable"]) == (True, False)
+    assert entered.json()["status"] is None
+    assert url.json()["notify_url_unreadable"] is False
 
 
 @pytest.mark.parametrize(
@@ -208,6 +348,71 @@ async def test_a_test_notification_goes_to_the_given_or_saved_url(
     ]
     assert "Ana" in sender.sent[0].body
     assert (failed.status_code, failed.json()["detail"]) == (502, "notification_failed")
+
+
+async def write_meanwhile(settings: Settings, entered: asyncio.Event | threading.Event) -> float:
+    """Wait until a slow request is under way, then write as the fetcher would; the seconds taken.
+
+    A write held up by the request's lock waits out SQLite's busy timeout and raises.
+    """
+    if isinstance(entered, threading.Event):
+        assert await asyncio.to_thread(entered.wait, 5)
+    else:
+        await asyncio.wait_for(entered.wait(), 5)
+    engine = create_engine(settings.resolved_database_url)
+    try:
+        start = time.monotonic()
+        async with session_scope(create_sessionmaker(engine), write=True) as db:
+            db.add(FetchRequest(kind="dns"))
+        return time.monotonic() - start
+    finally:
+        await engine.dispose()
+
+
+async def test_a_connection_test_leaves_the_database_free_for_writes(
+    client, user, mailbox, settings: Settings
+) -> None:
+    entered, release = threading.Event(), threading.Event()
+    real_open = mailbox.open
+
+    @contextmanager
+    def slow_open():
+        entered.set()
+        release.wait(10)
+        with real_open() as session:
+            yield session
+
+    mailbox.open = slow_open
+    request = asyncio.create_task(client.post("/api/settings/mailbox/test", json=MAILBOX))
+    try:
+        took = await write_meanwhile(settings, entered)
+    finally:
+        release.set()
+    assert (await request).json()["ok"] is True
+    assert took < 2
+
+
+async def test_a_test_notification_leaves_the_database_free_for_writes(
+    client, user, app: FastAPI, settings: Settings
+) -> None:
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class SlowSender:
+        async def send(self, urls, title, body) -> bool:
+            entered.set()
+            await asyncio.wait_for(release.wait(), 10)
+            return True
+
+    app.state.services.sender = SlowSender()
+    request = asyncio.create_task(
+        client.post("/api/settings/alerts/test", json={"notify_url": "ntfy://a.example/x"})
+    )
+    try:
+        took = await write_meanwhile(settings, entered)
+    finally:
+        release.set()
+    assert (await request).status_code == 204
+    assert took < 2
 
 
 async def test_lookups_can_be_turned_off(client, user) -> None:

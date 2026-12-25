@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import io
+import threading
 import zipfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -17,6 +18,8 @@ from fastapi import FastAPI
 from jigkit.db import session_scope
 from sqlalchemy import update
 
+from dmarc_dashboard.api.routers import reports
+from dmarc_dashboard.api.routers.reports import content_disposition
 from dmarc_dashboard.models import Report
 
 pytestmark = pytest.mark.usefixtures("no_network")
@@ -256,7 +259,47 @@ async def test_the_file_downloads_as_it_arrived(client, user, app, settings) -> 
     assert response.status_code == 200
     assert response.content == data
     assert response.headers["content-type"] == "application/octet-stream"
-    assert response.headers["content-disposition"] == 'attachment; filename="a!example.com!1!2.zip"'
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="a!example.com!1!2.zip"; '
+        "filename*=UTF-8''a%21example.com%211%212.zip"
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "fallback", "encoded"),
+    [
+        ('a"b.xml', "a_b.xml", "a%22b.xml"),
+        ("a\\b;c.xml", "a_b;c.xml", "a%5Cb%3Bc.xml"),
+        ("ž%.xml", "__.xml", "%C5%BE%25.xml"),
+        ("a\r\nX: y.xml", "a__X: y.xml", "a%0D%0AX%3A%20y.xml"),
+        ("", "report", ""),
+    ],
+)
+def test_the_file_name_is_escaped_for_the_header(name: str, fallback: str, encoded: str) -> None:
+    assert content_disposition(name) == (
+        f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}"
+    )
+
+
+async def test_files_are_read_and_decompressed_off_the_event_loop(
+    client, user, app, settings, monkeypatch
+) -> None:
+    report_id = await archived(app, settings.data_dir, "zipped.zip", zipped(XML))
+    threads: dict[str, int] = {}
+
+    def recording(name, function):
+        def call(*args):
+            threads[name] = threading.get_ident()
+            return function(*args)
+
+        return call
+
+    monkeypatch.setattr(reports, "_read_file", recording("read", reports._read_file))
+    monkeypatch.setattr(reports, "open_report", recording("open", reports.open_report))
+
+    assert (await client.get(f"/api/reports/{report_id}/xml")).status_code == 200
+    assert set(threads) == {"read", "open"}
+    assert threading.get_ident() not in threads.values()
 
 
 @pytest.mark.parametrize(

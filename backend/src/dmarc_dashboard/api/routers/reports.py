@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import re
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
@@ -217,7 +220,7 @@ async def read_report(report_id: int, db: DbDep) -> ReportOut:
     )
 
 
-def _file(services: ServicesDep, report: Report) -> bytes:
+def _read_file(services: ServicesDep, report: Report) -> bytes:
     """The archived file's bytes; 404 when it has gone from the archive.
 
     A path that leads outside the data directory, by ``..``, an absolute path or a symbolic
@@ -233,24 +236,41 @@ def _file(services: ServicesDep, report: Report) -> bytes:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file_missing") from None
 
 
+async def _file(services: ServicesDep, report: Report) -> bytes:
+    """:func:`_read_file` in a worker thread, so a large file does not hold up other requests."""
+    return await asyncio.to_thread(_read_file, services, report)
+
+
+def content_disposition(name: str) -> str:
+    """An attachment header for ``name`` (RFC 6266).
+
+    ``filename*`` carries the name percent-encoded as UTF-8; ``filename`` carries an ASCII
+    stand-in, with anything that could end or break the quoted string replaced, for clients
+    that do not read ``filename*``.
+    """
+    fallback = re.sub(r'[^\x20-\x7e]|["\\%]', "_", name) or "report"
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
 @router.get("/{report_id}/file", response_class=Response)
 async def download_report(report_id: int, db: DbDep, services: ServicesDep) -> Response:
     """The report's file exactly as it arrived."""
     report = await _report(db, report_id)
     name = report.file_path.rsplit("/", 1)[-1]
     return Response(
-        _file(services, report),
+        await _file(services, report),
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        headers={"Content-Disposition": content_disposition(name)},
     )
 
 
 @router.get("/{report_id}/xml", response_class=Response)
 async def report_xml(report_id: int, db: DbDep, services: ServicesDep) -> Response:
-    """The report's XML, decompressed, for reading in the browser."""
+    """The report's XML, decompressed in a worker thread, for reading in the browser."""
     report = await _report(db, report_id)
+    data = await _file(services, report)
     try:
-        xml = open_report(report.file_path, _file(services, report)).xml
+        xml = (await asyncio.to_thread(open_report, report.file_path, data)).xml
     except ReportError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "unreadable") from None
     return Response(xml, media_type="text/plain; charset=utf-8")

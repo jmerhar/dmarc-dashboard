@@ -10,7 +10,7 @@ import pytest
 from analysis_helpers import DAY, Builder, dkim, failing, open_db, record, spf
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from dmarc_dashboard.alerts.reports import report_conditions
+from dmarc_dashboard.alerts.reports import MAX_KEYED, report_conditions
 from dmarc_dashboard.models import AppConfig, DnsCheck
 
 
@@ -154,5 +154,75 @@ async def test_a_matching_policy_raises_nothing(db: AsyncSession) -> None:
     build = Builder(db)
     report = await build.report("example.com", record(), begin=DAY, p="reject")
     db.add(check(report.domain_id, DAY - timedelta(days=5), "v=DMARC1; p=reject"))
+    await db.flush()
+    assert await keys(db, DAY + timedelta(days=1)) == {}
+
+
+async def test_forged_header_from_and_passing_domains_open_a_bounded_number_of_alerts(
+    db: AsyncSession,
+) -> None:
+    build = Builder(db)
+    forged = [
+        failing(f"192.0.2.{n}", 100 - n, spf(f"esp{n}.example.net"), header_from=f"f{n}.example")
+        for n in range(MAX_KEYED + 5)
+    ]
+    await build.report("example.com", *forged, begin=DAY)
+    found = await keys(db, DAY + timedelta(days=1))
+
+    unaligned = [key for key in found if ":unaligned:" in key]
+    assert len(unaligned) == MAX_KEYED + 1
+    # The busiest get their own alerts.
+    assert "report:example.com:unaligned:f0.example:esp0.example.net" in found
+    assert (
+        f"report:example.com:unaligned:f{MAX_KEYED}.example:esp{MAX_KEYED}.example.net" not in found
+    )
+    others = found["report:example.com:unaligned:others"]
+    rest = sum(100 - n for n in range(MAX_KEYED, MAX_KEYED + 5))
+    assert others.details == {"pairs": 5, "messages": rest}
+    assert others.title.startswith(f"example.com: {rest} more messages authenticated as 5 other")
+
+
+async def test_exactly_the_cap_needs_no_summary(db: AsyncSession) -> None:
+    build = Builder(db)
+    forged = [failing(f"192.0.2.{n}", 10, spf(f"esp{n}.example.net")) for n in range(MAX_KEYED)]
+    await build.report("example.com", *forged, begin=DAY)
+    found = await keys(db, DAY + timedelta(days=1))
+
+    assert len([key for key in found if ":unaligned:" in key]) == MAX_KEYED
+    assert "report:example.com:unaligned:others" not in found
+
+
+async def test_forged_failing_sources_open_a_bounded_number_of_alerts(db: AsyncSession) -> None:
+    build = Builder(db)
+    for offset in range(10):
+        await build.report(
+            "example.com", failing("192.0.2.1", 1), begin=DAY + timedelta(days=offset)
+        )
+    # Each range is a new subnet; the busiest ones are listed.
+    sources = [failing(f"10.{n}.0.1", 50 - n) for n in range(MAX_KEYED + 3)]
+    await build.report("example.com", *sources, begin=DAY + timedelta(days=10))
+    found = await keys(db, DAY + timedelta(days=11, hours=6))
+
+    new = [key for key in found if ":new:" in key]
+    assert len(new) == MAX_KEYED + 1
+    assert "anomaly:example.com:new:subnet:10.0.0.0/24" in found
+    assert f"anomaly:example.com:new:subnet:10.{MAX_KEYED + 2}.0.0/24" not in found
+    others = found["anomaly:example.com:new:others"]
+    assert others.details == {
+        "sources": 3,
+        "messages": sum(50 - n for n in range(MAX_KEYED, MAX_KEYED + 3)),
+    }
+    assert others.kind == "suspicious"
+
+
+async def test_an_ignored_domain_raises_nothing_from_its_reports(db: AsyncSession) -> None:
+    build = Builder(db)
+    report = await build.report(
+        "example.com", failing("192.0.2.1", 4, spf("esp.example.net")), begin=DAY, p="none"
+    )
+    db.add(check(report.domain_id, DAY - timedelta(days=5), "v=DMARC1; p=reject"))
+    assert await keys(db, DAY + timedelta(days=1))
+
+    (await build.domain("example.com")).ignored = True
     await db.flush()
     assert await keys(db, DAY + timedelta(days=1)) == {}

@@ -1,7 +1,9 @@
 """The conditions that hold now, gathered from DNS checks, the fetcher's runs and the reports.
 
 Each gatherer reads; none writes. Keys are built from what identifies the condition and nothing
-that changes while it lasts (no counts, no dates), so one condition keeps one alert.
+that changes while it lasts, such as a count or the time it was seen, so one condition keeps one
+alert. A condition tied to a day, such as a spike in failures on that day, has the day in its key.
+Ignored domains raise nothing.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..appconfig import mailbox_configured, read_config
+from ..appconfig import mailbox_configured, read_config, unreadable_secrets
 from ..dnsstate import latest_dns_checks
 from ..models import Domain, FetchRun, Report, User
 from ..thresholds import resolve
@@ -38,7 +40,7 @@ async def dns_conditions(db: AsyncSession) -> list[Condition]:
     A change holds until the next check, which compares with this one and so no longer sees it.
     """
     conditions: list[Condition] = []
-    for domain, check in await latest_dns_checks(db):
+    for domain, check in await latest_dns_checks(db, followed_only=True):
         for finding in check.result.get("findings", []):
             if finding.get("severity") not in ALERTING_SEVERITIES:
                 continue
@@ -71,6 +73,35 @@ async def operational_conditions(db: AsyncSession, now: datetime) -> list[Condit
     config = await read_config(db)
     values = resolve(config.alert_thresholds)
     conditions: list[Condition] = []
+    unreadable = await unreadable_secrets(db, config)
+
+    if "notify_url" in unreadable:
+        conditions.append(
+            Condition(
+                key="notify:url_unreadable",
+                kind="operational",
+                code="notify_url_unreadable",
+                domain=None,
+                title=(
+                    "The saved notification URL could not be decrypted, because the key file "
+                    "changed; enter it again in the settings."
+                ),
+            )
+        )
+    if "imap_password" in unreadable:
+        conditions.append(
+            Condition(
+                key="mailbox:password_unreadable",
+                kind="operational",
+                code="mailbox_password_unreadable",
+                domain=None,
+                title=(
+                    "The saved mailbox password could not be decrypted, because the key file "
+                    "changed; enter it again in the settings."
+                ),
+            )
+        )
+        return conditions
 
     if not mailbox_configured(config):
         if (await db.execute(select(func.count()).select_from(User))).scalar_one():
@@ -121,7 +152,10 @@ async def operational_conditions(db: AsyncSession, now: datetime) -> list[Condit
 
     days = int(values["no_report_days"])
     rows = await db.execute(
-        select(Domain.name, func.max(Report.end)).join(Report).group_by(Domain.name)
+        select(Domain.name, func.max(Report.end))
+        .join(Report)
+        .where(Domain.ignored.is_(False))
+        .group_by(Domain.name)
     )
     for domain, last in rows:
         if now - last >= timedelta(days=days):

@@ -150,7 +150,7 @@ async def test_no_legitimate_mail_is_ready(db: AsyncSession) -> None:
     ]
 
 
-async def test_not_yet(db: AsyncSession) -> None:
+async def test_not_yet_and_no_reports(db: AsyncSession) -> None:
     await build_domains(db)
 
     found = await readiness(db)
@@ -158,7 +158,8 @@ async def test_not_yet(db: AsyncSession) -> None:
     news = found["news.example.com"]
     assert (news.verdict, news.legitimate_rate) == ("not_yet", 0.5)
     shop = found["shop.example.com"]
-    assert (shop.verdict, shop.policy, shop.messages) == ("not_yet", None, 0)
+    # Without reports in the window there is nothing to judge, which is not "not yet".
+    assert (shop.verdict, shop.policy, shop.messages) == ("no_reports", None, 0)
     assert [(r.code, r.message) for r in shop.reasons] == [
         ("no_reports", "No reports for shop.example.com in the window")
     ]
@@ -190,4 +191,4 @@ async def test_default_identification_and_clock(db: AsyncSession) -> None:
 
     (item,) = await enforcement_readiness(db)
 
-    assert item.verdict == "not_yet"
+    assert item.verdict == "no_reports"

@@ -3,6 +3,11 @@
 Each looks at a recent window (``alert_window_days``), so a condition clears on its own once the
 reports that showed it age out. The domain's own policy is judged from its DNS check rather than
 from what reporters saw, which can lag behind a change by days.
+
+Anyone can mail the reporting address, so a report can name any header-from domain, passing
+domain or source. The alerts that carry such values in their keys are capped per domain: the
+busiest :data:`MAX_KEYED` each get an alert and the rest are summed up in one, so forged reports
+cannot open alerts without bound.
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ from ..analysis.inventory import sender_inventory
 from ..analysis.mismatch import policy_mismatches
 from ..analysis.trends import anomalies
 from ..appconfig import read_config
-from ..dnsstate import latest_dns_checks, published_policy
+from ..dnsstate import followed_domains, latest_dns_checks, published_policy
 from ..models import DnsCheck, Domain
 from ..thresholds import resolve
 from .engine import Condition
@@ -28,6 +33,8 @@ from .engine import Condition
 ANOMALY_DAYS = 3
 #: Days after a change to the published record during which reporters may still show the old one.
 MISMATCH_GRACE = timedelta(days=3)
+#: Alerts per domain, of each kind keyed by values a report names, before the rest are summed up.
+MAX_KEYED = 10
 
 
 def analysis_thresholds(overrides: dict) -> Thresholds:
@@ -41,7 +48,7 @@ async def report_conditions(db: AsyncSession, now: datetime) -> list[Condition]:
     values = resolve(config.alert_thresholds)
     thresholds = analysis_thresholds(config.alert_thresholds)
     since = now - timedelta(days=int(values["alert_window_days"]))
-    domains = list((await db.execute(select(Domain).order_by(Domain.name))).scalars())
+    domains = await followed_domains(db)
     conditions: list[Condition] = []
     for domain in domains:
         scope = Scope(domain_ids=[domain.id], since=since, until=None)
@@ -58,9 +65,30 @@ async def _flag_conditions(
     """dmarc-report's actionable flags about alignment and authentication, for one domain."""
     report = await core_report(db, scope, thresholds)
     conditions: list[Condition] = []
+    # dmarc-report lists the unaligned pairs busiest first.
+    unaligned = [flag for flag in report.flags if flag.code == "unaligned"]
+    listed = {id(flag) for flag in unaligned[:MAX_KEYED]}
+    if len(unaligned) > MAX_KEYED:
+        rest = unaligned[MAX_KEYED:]
+        messages = sum(int(flag.params.get("messages") or 0) for flag in rest)
+        conditions.append(
+            Condition(
+                key=f"report:{domain.name}:unaligned:others",
+                kind="actionable",
+                code="unaligned_others",
+                domain=domain.name,
+                title=(
+                    f"{domain.name}: {messages} more messages authenticated as {len(rest)} other "
+                    "domains but did not align; see the domain's page."
+                ),
+                details={"pairs": len(rest), "messages": messages},
+            )
+        )
     for flag in report.flags:
         params = flag.params
         if flag.code == "unaligned":
+            if id(flag) not in listed:
+                continue
             sender = params.get("auth_domain") or "an unknown domain"
             header_from = params.get("header_from") or domain.name
             conditions.append(
@@ -135,6 +163,7 @@ async def _anomaly_conditions(
 ) -> list[Condition]:
     """Failing volume well above usual, and failing sources never seen before."""
     conditions: dict[str, Condition] = {}
+    sources: dict[str, tuple[int, Condition]] = {}
     for back in range(1, ANOMALY_DAYS + 1):
         day = (now - timedelta(days=back)).date()
         found = await anomalies(db, [domain.id], day, thresholds)
@@ -159,18 +188,40 @@ async def _anomaly_conditions(
                 "asn": f"network AS{source.value}" + (f" ({source.label})" if source.label else ""),
                 "country": f"country {source.value}",
             }.get(source.kind, source.value)
-            conditions[key] = Condition(
-                key=key,
-                kind="suspicious",
-                code=f"new_failing_{source.kind}",
-                domain=domain.name,
-                title=(
-                    f"{domain.name}: {source.messages} failing messages came from {what}, "
-                    f"which sent no failing mail in the {thresholds.baseline_days} days before "
-                    f"{day:%d %b %Y}."
+            sources[key] = (
+                source.messages,
+                Condition(
+                    key=key,
+                    kind="suspicious",
+                    code=f"new_failing_{source.kind}",
+                    domain=domain.name,
+                    title=(
+                        f"{domain.name}: {source.messages} failing messages came from {what}, "
+                        f"which sent no failing mail in the {thresholds.baseline_days} days before "
+                        f"{day:%d %b %Y}."
+                    ),
+                    details={"day": day.isoformat(), "kind": source.kind, "value": source.value},
                 ),
-                details={"day": day.isoformat(), "kind": source.kind, "value": source.value},
             )
+    busiest = sorted(sources.items(), key=lambda item: (-item[1][0], item[0]))
+    for _, (_, condition) in busiest[:MAX_KEYED]:
+        conditions[condition.key] = condition
+    if len(busiest) > MAX_KEYED:
+        rest = busiest[MAX_KEYED:]
+        messages = sum(count for _, (count, _) in rest)
+        key = f"anomaly:{domain.name}:new:others"
+        conditions[key] = Condition(
+            key=key,
+            kind="suspicious",
+            code="new_failing_others",
+            domain=domain.name,
+            title=(
+                f"{domain.name}: {messages} more failing messages came from {len(rest)} other "
+                "ranges, networks or countries that sent no failing mail before; see the "
+                "domain's page."
+            ),
+            details={"sources": len(rest), "messages": messages},
+        )
     return list(conditions.values())
 
 

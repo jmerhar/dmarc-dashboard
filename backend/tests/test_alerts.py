@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,9 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from dmarc_dashboard.alerts import Condition, evaluate, reconcile
 from dmarc_dashboard.alerts import conditions as gatherers
-from dmarc_dashboard.alerts.engine import MAX_LISTED, compose
+from dmarc_dashboard.alerts.engine import MAX_LISTED, compose, mark_notified
 from dmarc_dashboard.models import Alert, AppConfig, Base, DnsCheck, Domain, FetchRun, Report, User
-from dmarc_dashboard.vault import load_vault
+from dmarc_dashboard.vault import VAULT, load_vault
 
 NOW = datetime(2026, 6, 15, 12, tzinfo=UTC)
 URL = "ntfy://ntfy.example.com/dmarc"
@@ -379,3 +381,119 @@ async def test_a_resolution_goes_out_after_its_alert_did(sessionmaker) -> None:
         "1 new DMARC alert:",
         "1 DMARC alert resolved:",
     ]
+
+
+class SlowSender(RecordingSender):
+    """Takes its time to answer, as a notification service can; ``entered`` is set meanwhile."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def send(self, urls, title, body) -> bool:
+        self.entered.set()
+        await asyncio.wait_for(self.release.wait(), 10)
+        return await super().send(urls, title, body)
+
+
+async def test_the_database_stays_free_for_writes_while_a_notification_goes_out(
+    sessionmaker, data_dir: Path
+) -> None:
+    sender = SlowSender()
+    await add(sessionmaker, AppConfig(id=1, notify_url=URL))
+    evaluation = asyncio.create_task(_evaluate(sessionmaker, sender, [condition("a")]))
+    await asyncio.wait_for(sender.entered.wait(), 5)
+    # The fetcher, or the web application, writing through a connection of its own.
+    other = create_engine(f"sqlite+aiosqlite:///{data_dir / 'test.db'}")
+    try:
+        start = time.monotonic()
+        async with session_scope(create_sessionmaker(other), write=True) as db:
+            db.add(User(name="Bo", login="bo", password_hash="x"))
+        took = time.monotonic() - start
+    finally:
+        sender.release.set()
+        await other.dispose()
+    await evaluation
+
+    assert took < 2
+    assert (await alerts(sessionmaker))["a"].notified_at == NOW
+
+
+async def test_an_alert_notified_meanwhile_keeps_its_time(sessionmaker) -> None:
+    await run(sessionmaker, [condition("a"), condition("b")])
+    earlier = NOW - timedelta(hours=1)
+    async with session_scope(sessionmaker, write=True) as db:
+        stored = {a.key: a for a in (await db.execute(select(Alert))).scalars()}
+        stored["a"].notified_at = earlier
+        ids = [alert.id for alert in stored.values()]
+    async with session_scope(sessionmaker, write=True) as db:
+        await mark_notified(db, ids, NOW)
+
+    found = await alerts(sessionmaker)
+    assert (found["a"].notified_at, found["b"].notified_at) == (earlier, NOW)
+
+
+async def test_only_resolutions_to_send_mark_nothing(sessionmaker) -> None:
+    sender = RecordingSender()
+    await add(sessionmaker, AppConfig(id=1, notify_url=URL, notify_resolved=True))
+    await _evaluate(sessionmaker, sender, [condition("a")])
+    await add(sessionmaker, Domain(name="example.com"))
+    await _evaluate(sessionmaker, sender, [])
+
+    assert [s.body.splitlines()[0] for s in sender.sent] == [
+        "1 new DMARC alert:",
+        "1 DMARC alert resolved:",
+    ]
+
+
+async def test_secrets_stored_under_a_lost_key_raise_operational_conditions(
+    sessionmaker, data_dir: Path
+) -> None:
+    await add(
+        sessionmaker, configured(notify_url=URL), User(name="Ana", login="ana", password_hash="x")
+    )
+    VAULT.configure("a key that encrypted nothing here")
+    try:
+        async with session_scope(sessionmaker) as db:
+            found = [c.key for c in await gatherers.operational_conditions(db, NOW)]
+        sender = RecordingSender()
+        await _evaluate(sessionmaker, sender, [condition("a")])
+    finally:
+        load_vault(data_dir)
+
+    assert found == ["notify:url_unreadable", "mailbox:password_unreadable"]
+    # Nowhere to send to, and the alert waits to be sent once the URL is entered again.
+    assert sender.sent == []
+    assert (await alerts(sessionmaker))["a"].notified_at is None
+
+
+async def test_an_empty_password_is_no_mailbox(sessionmaker) -> None:
+    await add(
+        sessionmaker, configured(imap_password=""), User(name="Ana", login="ana", password_hash="x")
+    )
+    async with session_scope(sessionmaker) as db:
+        found = [c.key for c in await gatherers.operational_conditions(db, NOW)]
+    assert found == ["mailbox:not_configured"]
+
+
+async def test_an_ignored_domain_raises_nothing(sessionmaker) -> None:
+    await add(
+        sessionmaker,
+        configured(),
+        Domain(id=1, name="example.com", ignored=True),
+        Domain(id=2, name="example.net"),
+    )
+    await add(
+        sessionmaker,
+        a_check(1, NOW, [finding("dmarc_no_rua")], [finding("dmarc_policy_weakened")]),
+        a_check(2, NOW, [finding("dmarc_no_rua")]),
+        a_report(1, "old", NOW - timedelta(days=5)),
+        a_report(2, "older", NOW - timedelta(days=9)),
+    )
+    async with session_scope(sessionmaker) as db:
+        dns = [c.key for c in await gatherers.dns_conditions(db)]
+        operational = [c.key for c in await gatherers.operational_conditions(db, NOW)]
+
+    assert dns == ["dns:example.net:dmarc_no_rua"]
+    assert operational == ["reports:example.net:missing"]

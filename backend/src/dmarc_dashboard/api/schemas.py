@@ -109,13 +109,17 @@ class MailboxOut(BaseModel):
     security: str
     username: str | None
     password_set: bool
+    #: A password is saved but could not be decrypted, because the key file changed; the
+    #: mailbox counts as not configured until it is entered again.
+    password_unreadable: bool
     folders: list[str]
     search: str | None
     after_fetch: str
     after_fetch_folder: str | None
     fetch_interval_minutes: int
     fetch_since: date | None
-    #: ``ok``, ``auth_failed`` or ``error`` after the last fetch; None before the first.
+    #: ``password_unreadable`` while the saved password cannot be decrypted; otherwise ``ok``,
+    #: ``auth_failed`` or ``error`` after the last fetch, and None before the first.
     status: str | None
     error: str | None
     checked_at: datetime | None
@@ -125,6 +129,8 @@ class FolderCountOut(BaseModel):
     folder: str
     exists: bool
     candidates: int
+    #: The folder messages are moved to after fetching, checked so that a move cannot fail.
+    target: bool = False
 
 
 class ConnectionTestOut(BaseModel):
@@ -161,6 +167,9 @@ class AlertsOut(BaseModel):
     #: The saved URL with its password or token hidden.
     notify_url: str | None
     notify_url_set: bool
+    #: A URL is saved but could not be decrypted, because the key file changed; no notification
+    #: is sent until it is entered again.
+    notify_url_unreadable: bool
     notify_resolved: bool
     thresholds: list[ThresholdOut]
 

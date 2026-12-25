@@ -8,7 +8,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root/backend"
 python="${PYTHON:-.venv/bin/python}"
-# The development database is the one the dev stack mounts and `make db-shell` opens.
+# The development database is the one the dev stack mounts from the data directory.
 export DATA_DIR="${DATA_DIR:-$root/data}"
 
 # Defaulted with `set --` rather than "${@:-upgrade head}", which would pass the whole thing

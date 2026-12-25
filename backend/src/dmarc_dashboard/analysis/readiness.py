@@ -87,7 +87,7 @@ class DomainReadiness:
     legitimate_rate: float | None
     steps: list[EnforcementStep]
     failing_senders: list[SenderFailure]
-    #: ``ready``, ``almost`` or ``not_yet``.
+    #: ``ready``, ``almost`` or ``not_yet``; ``no_reports`` when the window has none to judge.
     verdict: str
     reasons: list[Advice]
 
@@ -217,7 +217,7 @@ def judge(
     share = rate(own_aligned, own_messages)
     reasons: list[Advice] = []
     if policy is None:
-        verdict = "not_yet"
+        verdict = "no_reports"
         reasons.append(
             Advice("no_reports", f"No reports for {domain} in the window", {"domain": domain})
         )

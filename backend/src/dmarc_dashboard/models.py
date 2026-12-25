@@ -95,7 +95,9 @@ class AppConfig(Base):
     """The settings entered in the interface: one row, id 1, read by both processes.
 
     The mailbox password and the notification URL are encrypted with the key in the data
-    directory (:mod:`dmarc_dashboard.vault`).
+    directory (:mod:`dmarc_dashboard.vault`). One stored under a key that is gone reads as None
+    instead of failing every query on the row, so the settings stay usable and the interface can
+    ask for it again (:func:`dmarc_dashboard.appconfig.unreadable_secrets`).
     """
 
     __tablename__ = "app_config"
@@ -108,7 +110,9 @@ class AppConfig(Base):
     #: ``tls`` (implicit, usually port 993) or ``starttls`` (usually port 143).
     imap_security: Mapped[str] = mapped_column(String(10), default="tls")
     imap_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    imap_password: Mapped[str | None] = mapped_column(EncryptedText(VAULT), nullable=True)
+    imap_password: Mapped[str | None] = mapped_column(
+        EncryptedText(VAULT, on_error="none"), nullable=True
+    )
     imap_folders: Mapped[list[str]] = mapped_column(JSON, default=lambda: ["INBOX"])
     #: Extra IMAP SEARCH criteria, such as ``FROM "dmarc"``.
     imap_search: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -119,7 +123,9 @@ class AppConfig(Base):
     #: Messages received before this day are not read on the first pass through a folder.
     fetch_since: Mapped[date | None] = mapped_column(Date, nullable=True)
     #: An Apprise URL; it can carry a password or token.
-    notify_url: Mapped[str | None] = mapped_column(EncryptedText(VAULT), nullable=True)
+    notify_url: Mapped[str | None] = mapped_column(
+        EncryptedText(VAULT, on_error="none"), nullable=True
+    )
     notify_resolved: Mapped[bool] = mapped_column(Boolean, default=False)
     #: Overrides of the alert thresholds' defaults, by name.
     alert_thresholds: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -134,13 +140,19 @@ class AppConfig(Base):
 
 
 class Domain(Base):
-    """A domain reports are about: the ``policy_published/domain`` of at least one report."""
+    """A domain reports are about: the ``policy_published/domain`` of at least one report.
+
+    Anyone can mail the reporting address, so a domain appears for whatever a report names. One
+    a person ignores keeps its reports but is left out of the DNS checks, the alerts and the
+    overview's cards.
+    """
 
     __tablename__ = "domain"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), unique=True)
     first_seen: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    ignored: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Report(Base):

@@ -86,7 +86,7 @@ async def acknowledge(alert_id: int, db: DbDep, user: UserDep) -> AlertOut:
 
 @router.post("/{alert_id}/unacknowledge")
 async def unacknowledge(alert_id: int, db: DbDep) -> AlertOut:
-    """Open an acknowledged alert again; it is not notified a second time."""
+    """Open an acknowledged alert again; it is notified next only if it never was before."""
     alert = await _alert(db, alert_id)
     if alert.status == "acknowledged":
         alert.status = "open"

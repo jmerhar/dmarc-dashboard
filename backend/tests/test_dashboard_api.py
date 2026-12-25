@@ -12,8 +12,9 @@ from analysis_helpers import Builder, dkim, failing, record, spf
 from fastapi import FastAPI
 from jigkit.db import session_scope
 from jigkit.models import utcnow
+from sqlalchemy import select
 
-from dmarc_dashboard.models import Alert, AppConfig, DnsCheck
+from dmarc_dashboard.models import Alert, AppConfig, DnsCheck, FetchRequest
 
 pytestmark = pytest.mark.usefixtures("no_network")
 
@@ -139,11 +140,16 @@ async def test_the_overview_has_a_card_per_domain(client: httpx.AsyncClient, use
     assert (org_card["messages"], org_card["aligned_pass"], org_card["fail"]) == (0, 0, 0)
     assert org_card["pass_rate"] is None
     assert org_card["policy"] is org_card["pct"] is org_card["policy_status"] is None
-    # Readiness judges every domain; one without reports in the period is not ready yet.
-    assert org_card["readiness"] == "not_yet"
+    # Readiness judges every domain; one without reports in the period has nothing to judge.
+    assert org_card["readiness"] == "no_reports"
     assert org_card["open_alerts"] == 0
-    assert org_card["days"] == []
+    # Its series is every day of the period, all empty.
+    assert len(org_card["days"]) == len(com_card["days"])
+    assert all(point["messages"] == 0 for point in org_card["days"])
     assert org_card["last_report_end"].startswith(old.end.date().isoformat())
+    assert org_card["last_report_day"] == OLD.date().isoformat()
+    assert com_card["last_report_day"] == RECENT.date().isoformat()
+    assert body["ignored_domains"] == []
 
     # Open alerts by kind, a domain's or none.
     assert body["alerts"] == {"actionable": 2, "suspicious": 1, "operational": 1}
@@ -168,8 +174,11 @@ async def test_the_daily_series_runs_from_the_periods_start(client, user, app) -
         days = [date.fromisoformat(point["day"]) for point in card["days"]]
         assert days[0] == start
         assert days == [start + timedelta(days=n) for n in range(len(days))]
-    # The series ends on the last day with mail in any domain, not today.
-    assert len(cards["example.com"]["days"]) == (RECENT.date() - start).days + 1
+    # The series ends today, after the last day with mail.
+    today = date.fromisoformat(body["until"][:10])
+    assert cards["example.com"]["days"][-1]["day"] == today.isoformat()
+    assert len(cards["example.com"]["days"]) == (today - start).days + 1
+    assert cards["example.com"]["last_report_day"] == RECENT.date().isoformat()
     com_days = {point["day"]: point for point in cards["example.com"]["days"]}
     assert com_days[RECENT.date().isoformat()]["messages"] == 3
     net_days = {point["day"]: point for point in cards["example.net"]["days"]}
@@ -191,8 +200,12 @@ async def test_a_domain_without_dns_or_reports_in_the_period(client, user, app) 
 
     assert body["name"] == "example.com"
     assert body["dns"] is None
-    assert body["days"] == []
-    assert body["readiness"]["verdict"] == "not_yet"
+    assert len(body["days"]) == 31
+    assert {point["messages"] for point in body["days"]} == {0}
+    assert body["days"][-1]["day"] == body["until"][:10]
+    assert body["last_report_day"] == OLD.date().isoformat()
+    assert body["ignored"] is False
+    assert body["readiness"]["verdict"] == "no_reports"
     assert body["coverage"] is None
     assert body["mismatch"]["published"] is None
     assert body["mismatch"]["mismatch"] is False
@@ -238,7 +251,10 @@ async def test_a_domain_in_depth(client: httpx.AsyncClient, user, app) -> None:
 
     assert body["core"]["totals"]["messages"] == 10
     assert body["core"]["totals"]["aligned_pass"] == 8
-    assert len(body["days"]) == 3
+    # From the period's start, five days ago, to today.
+    assert len(body["days"]) == 6
+    assert body["days"][-1]["day"] == body["until"][:10]
+    assert body["last_report_day"] == RECENT.date().isoformat()
     assert sum(point["messages"] for point in body["days"]) == 10
     # Only this domain's senders.
     assert sum(sender["messages"] for sender in body["senders"]) == 10
@@ -284,3 +300,72 @@ async def test_the_settings_thresholds_reach_the_analysis(client, user, app) -> 
 
     flags = fail_rate_flags((await client.get("/api/domains/example.com")).json())
     assert len(flags) == 1
+
+
+async def test_an_ignored_domain_leaves_the_overview_and_its_alerts(client, user, app) -> None:
+    async with build(app) as b:
+        await b.report("example.com", record(count=3), begin=RECENT)
+        await b.report("forged.example", failing("192.0.2.9", 20), begin=RECENT)
+        forged = await b.domain("forged.example")
+        b.db.add_all(
+            [
+                alert("f1", "suspicious", domain_id=forged.id),
+                alert("f2", "actionable", "acknowledged", domain_id=forged.id),
+                alert("f3", "actionable", "resolved", domain_id=forged.id),
+            ]
+        )
+
+    ignored = await client.put("/api/domains/Forged.Example", json={"ignored": True})
+    body = (await client.get("/api/overview")).json()
+    detail = (await client.get("/api/domains/forged.example")).json()
+    async with session_scope(app.state.services.sessionmaker) as db:
+        statuses = (await db.execute(select(Alert.key, Alert.status, Alert.resolved_at))).all()
+        requests = (await db.execute(select(FetchRequest.kind))).scalars().all()
+
+    assert ignored.json() == {"name": "forged.example", "ignored": True}
+    assert [card["name"] for card in body["domains"]] == ["example.com"]
+    assert body["ignored_domains"] == ["forged.example"]
+    assert (body["reports"], body["messages"]) == (1, 3)
+    assert body["alerts"] == {"actionable": 0, "suspicious": 0, "operational": 0}
+    assert {key: status for key, status, _ in statuses} == {
+        "f1": "resolved",
+        "f2": "resolved",
+        "f3": "resolved",
+    }
+    # The ones still active are resolved now; the one already resolved is left as it was.
+    assert {key for key, _, resolved_at in statuses if resolved_at is not None} == {"f1", "f2"}
+    assert requests == []
+    # Still kept, and still reachable.
+    assert detail["ignored"] is True
+    assert detail["core"]["totals"]["messages"] == 20
+    assert (await client.get("/api/domains")).json() == ["example.com", "forged.example"]
+
+    again = await client.put("/api/domains/forged.example", json={"ignored": True})
+    followed = await client.put("/api/domains/forged.example", json={"ignored": False})
+    async with session_scope(app.state.services.sessionmaker) as db:
+        requests = (await db.execute(select(FetchRequest.kind))).scalars().all()
+    assert again.json()["ignored"] is True
+    assert followed.json()["ignored"] is False
+    # Following it again has its records checked now.
+    assert requests == ["dns"]
+    body = (await client.get("/api/overview")).json()
+    assert [card["name"] for card in body["domains"]] == ["example.com", "forged.example"]
+
+
+async def test_alerts_of_an_ignored_domain_raised_meanwhile_are_not_counted(
+    client, user, app
+) -> None:
+    async with build(app) as b:
+        await b.report("forged.example", record(), begin=RECENT)
+        forged = await b.domain("forged.example")
+        forged.ignored = True
+        b.db.add_all([alert("f1", "suspicious", domain_id=forged.id), alert("o", "operational")])
+
+    body = (await client.get("/api/overview")).json()
+
+    assert body["alerts"] == {"actionable": 0, "suspicious": 0, "operational": 1}
+
+
+async def test_following_an_unknown_domain_is_404(client, user) -> None:
+    response = await client.put("/api/domains/example.com", json={"ignored": True})
+    assert (response.status_code, response.json()["detail"]) == (404, "not_found")

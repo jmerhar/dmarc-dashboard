@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy import Text, select, type_coerce
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .mail.base import AfterFetch
@@ -17,6 +18,8 @@ from .models import AppConfig
 
 #: The only row's id.
 CONFIG_ID = 1
+#: The encrypted settings, which read as None when the key they were stored with is gone.
+SECRETS = ("imap_password", "notify_url")
 
 
 async def read_config(db: AsyncSession) -> AppConfig:
@@ -47,13 +50,37 @@ def _column_defaults() -> dict[str, Any]:
     return values
 
 
+async def unreadable_secrets(db: AsyncSession, config: AppConfig) -> set[str]:
+    """The encrypted settings stored but unreadable, because the key file was lost or replaced.
+
+    Such a value reads as None (see :class:`~dmarc_dashboard.models.AppConfig`); the ciphertext
+    still in its column, read past the decryption, tells it apart from one never set. A secret
+    already given a new value in this session is readable whatever the column holds.
+    """
+    columns = AppConfig.__table__.c
+    row = (
+        await db.execute(
+            select(*(type_coerce(columns[name], Text) for name in SECRETS)).where(
+                columns.id == CONFIG_ID
+            )
+        )
+    ).first()
+    if row is None:
+        return set()
+    return {
+        name
+        for name, stored in zip(SECRETS, row, strict=True)
+        if stored is not None and getattr(config, name) is None
+    }
+
+
 def mailbox_configured(config: AppConfig) -> bool:
-    """Whether the fetcher has a mailbox to read."""
+    """Whether the fetcher has a mailbox to read; an empty or unreadable password is none."""
     return (
         config.mail_source == "imap"
         and bool(config.imap_host)
         and bool(config.imap_username)
-        and config.imap_password is not None
+        and bool(config.imap_password)
     )
 
 
