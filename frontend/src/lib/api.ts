@@ -3,11 +3,11 @@
  * `make openapi`), so a changed response shape fails type-checking here instead of at runtime.
  */
 
-import { ApiClient, writeHeader } from "@jmerhar/jigkit/api";
+import { ApiClient, ApiError, writeHeader } from "@jmerhar/jigkit/api";
 import type { components } from "./api-types";
 import { validationMessage } from "./validation";
 
-export { ApiError } from "@jmerhar/jigkit/api";
+export { ApiError };
 
 type Schemas = components["schemas"];
 export type Me = Schemas["Me"];
@@ -22,14 +22,67 @@ export type Alerts = Schemas["AlertsOut"];
 export type Threshold = Schemas["ThresholdOut"];
 export type EnrichmentIn = Schemas["EnrichmentIn"];
 export type Enrichment = Schemas["EnrichmentOut"];
+export type OverviewData = Schemas["OverviewOut"];
+export type DomainCard = Schemas["DomainCard"];
+export type DayPoint = Schemas["DayPoint"];
+export type DomainData = Schemas["DomainOut"];
+export type Sender = Schemas["SenderSummary"];
+export type Flag = Schemas["Flag"];
+export type Advice = Schemas["Advice"];
+export type Readiness = Schemas["DomainReadiness"];
+export type Policy = Schemas["Policy"];
+export type ReporterCoverage = Schemas["ReporterCoverage"];
+export type ReportPage = Schemas["ReportPage"];
+export type ReportSummary = Schemas["ReportSummary"];
+export type Report = Schemas["ReportOut"];
+export type ReportRecord = Schemas["RecordOut"];
+export type Alert = Schemas["AlertOut"];
+export type Fetcher = Schemas["FetcherOut"];
+export type FetchRun = Schemas["RunOut"];
+export type Label = Schemas["LabelOut"];
+export type LabelIn = Schemas["LabelIn"];
+/** Which alerts to list: open and acknowledged ones, resolved ones, or every one. */
+export type AlertFilter = "active" | "resolved" | "all";
+/** The work the fetcher can be asked to do at once. */
+export type WorkKind = Schemas["RequestIn"]["kind"];
+
+/**
+ * A DNS check as the API stores it (dns_checks.DomainCheck.to_dict), which the schema leaves an
+ * open object.
+ */
+export interface DnsResult {
+  domain: string;
+  dmarc_record: string | null;
+  dmarc_inherited_from?: string | null;
+  spf_record: string | null;
+  spf_lookups: number | null;
+  dkim: Record<string, string | null>;
+  mx: string[];
+  mta_sts: string | null;
+  tls_rpt: string | null;
+  findings: DnsFinding[];
+  failed_checks: string[];
+}
+
+/** One DNS finding: a problem, a warning or information, with a sentence about it. */
+export interface DnsFinding {
+  code: string;
+  severity: string;
+  message: string;
+  detail?: unknown;
+}
 
 /** The header every write carries; the API refuses a write without it. */
 export const WRITE_HEADER = writeHeader("dmarc-dashboard");
 
 /** One method per endpoint, on jigkit's client: JSON in and out, and failures as ApiError. */
 export class Api extends ApiClient {
+  /** The fetch the client uses, kept for the one answer that is text rather than JSON. */
+  private readonly fetchText: typeof fetch;
+
   constructor(base = "/api", fetcher?: typeof fetch) {
     super({ base, fetcher, writeHeader: WRITE_HEADER, invalid: validationMessage });
+    this.fetchText = fetcher ?? ((...args) => fetch(...args));
   }
 
   setupState = () => this.request<Schemas["SetupState"]>("GET", "/setup");
@@ -57,4 +110,54 @@ export class Api extends ApiClient {
   /** Sends a test notification to `url`, or to the saved URL when it is null. */
   testAlerts = (url: string | null) => this.request<void>("POST", "/settings/alerts/test", { notify_url: url });
   saveEnrichment = (body: EnrichmentIn) => this.request<Enrichment>("PUT", "/settings/enrichment", body);
+
+  overview = (days: number) => this.request<OverviewData>("GET", "/overview", undefined, { days });
+  domains = () => this.request<string[]>("GET", "/domains");
+  /** Stop following a domain (its alerts resolve, its DNS is no longer checked), or follow it again. */
+  ignoreDomain = (name: string, ignored: boolean) =>
+    this.request<Schemas["DomainSettingsOut"]>("PUT", `/domains/${encodeURIComponent(name)}`, { ignored });
+  domain = (name: string, days: number) =>
+    this.request<DomainData>("GET", `/domains/${encodeURIComponent(name)}`, undefined, { days });
+
+  reports = (query: { domain?: string; reporter?: string; page?: number; per_page?: number } = {}) =>
+    this.request<ReportPage>("GET", "/reports", undefined, query);
+  report = (id: number) => this.request<Report>("GET", `/reports/${id}`);
+  /** Where the report's file downloads from, as it arrived. */
+  reportFileUrl = (id: number) => this.url(`/reports/${id}/file`);
+
+  /** The report's XML, decompressed, as text. */
+  async reportXml(id: number): Promise<string> {
+    let response: Response;
+    try {
+      response = await this.fetchText(this.url(`/reports/${id}/xml`), { credentials: "same-origin" });
+    } catch (error) {
+      throw new ApiError(0, error instanceof Error ? error.message : String(error));
+    }
+    if (!response.ok) {
+      let reason = response.statusText || `HTTP ${response.status}`;
+      try {
+        const detail = ((await response.json()) as { detail?: unknown }).detail;
+        if (typeof detail === "string") reason = detail;
+      } catch {
+        // Not JSON: keep the status.
+      }
+      throw new ApiError(response.status, reason);
+    }
+    return response.text();
+  }
+
+  alerts = (show: AlertFilter = "active") => this.request<Alert[]>("GET", "/alerts", undefined, { show });
+  acknowledge = (id: number) => this.request<Alert>("POST", `/alerts/${id}/acknowledge`);
+  unacknowledge = (id: number) => this.request<Alert>("POST", `/alerts/${id}/unacknowledge`);
+
+  fetcherStatus = () => this.request<Fetcher>("GET", "/fetcher");
+  /** Ask the fetcher to fetch, or check DNS, within a minute. */
+  requestWork = (kind: WorkKind) => this.request<void>("POST", "/fetcher/requests", { kind });
+
+  /**
+   * Label a sender. Its key holds colons and slashes (`net:192.0.2.0/24`), so it travels as one
+   * encoded segment, which the server decodes before matching its `{key:path}` route.
+   */
+  labelSender = (key: string, body: LabelIn) => this.request<Label>("PUT", `/senders/${encodeURIComponent(key)}`, body);
+  unlabelSender = (key: string) => this.request<void>("DELETE", `/senders/${encodeURIComponent(key)}`);
 }

@@ -51,7 +51,9 @@
   {@const mailbox = settings.mailbox}
   <section aria-labelledby="mailbox-heading">
     <h2 id="mailbox-heading">Mailbox</h2>
-    {#if !mailbox.configured}
+    {#if mailbox.password_unreadable}
+      <div class="alert bad"><strong>The saved password can no longer be read.</strong> Enter it again below.</div>
+    {:else if !mailbox.configured}
       <p class="muted">No mailbox is set up yet; reports are read from the one entered here.</p>
     {:else if mailbox.status === "auth_failed" || mailbox.status === "error"}
       <div class="alert bad">

@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeApi } from "../testing";
-import { ApiError } from "./api";
+import { Api, ApiError } from "./api";
 
 describe("Api", () => {
   it("names each endpoint the interface uses", async () => {
@@ -58,5 +58,64 @@ describe("Api", () => {
     const failure = await api.saveMailbox({ host: "h", port: 70000, security: "tls", username: "u", after_fetch: "leave", fetch_interval_minutes: 30 }).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(ApiError);
     expect((failure as ApiError).message).toBe("Port: Input should be less than or equal to 65535");
+  });
+
+  it("names each dashboard endpoint, encoding a sender's key as one segment", async () => {
+    const { api } = fakeApi({});
+    const urls: string[] = [];
+    const fetcher = vi.fn(async (url: RequestInfo | URL) => {
+      urls.push(String(url));
+      return new Response(null, { status: 204 });
+    });
+    const real = new Api("/api", fetcher as unknown as typeof fetch);
+    await real.overview(30);
+    await real.domains();
+    await real.domain("bücher.de", 7);
+    await real.reports({ domain: "example.com", page: 2 });
+    await real.report(7);
+    await real.alerts();
+    await real.alerts("resolved");
+    await real.acknowledge(3);
+    await real.unacknowledge(3);
+    await real.fetcherStatus();
+    await real.requestWork("dns");
+    await real.labelSender("net:192.0.2.0/24", { name: "Office", legitimate: true });
+    await real.unlabelSender("net:192.0.2.0/24");
+    expect(urls).toEqual([
+      "/api/overview?days=30",
+      "/api/domains",
+      "/api/domains/b%C3%BCcher.de?days=7",
+      "/api/reports?domain=example.com&page=2",
+      "/api/reports/7",
+      "/api/alerts?show=active",
+      "/api/alerts?show=resolved",
+      "/api/alerts/3/acknowledge",
+      "/api/alerts/3/unacknowledge",
+      "/api/fetcher",
+      "/api/fetcher/requests",
+      "/api/senders/net%3A192.0.2.0%2F24",
+      "/api/senders/net%3A192.0.2.0%2F24",
+    ]);
+    expect(real.reportFileUrl(7)).toBe("/api/reports/7/file");
+    expect(api).toBeInstanceOf(Api);
+  });
+
+  it("reads a report's XML as text, and its refusals as errors", async () => {
+    const answer = (response: unknown) =>
+      new Api("/api", (async () => {
+        if (response instanceof Response) return response;
+        throw response;
+      }) as unknown as typeof fetch);
+    expect(await answer(new Response("<feedback/>", { status: 200 })).reportXml(7)).toBe("<feedback/>");
+    const refused = await answer(new Response(JSON.stringify({ detail: "unreadable" }), { status: 422 })).reportXml(7).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ status: 422, message: "unreadable" });
+    const proxy = await answer(new Response("<html>", { status: 502, statusText: "Bad Gateway" })).reportXml(7).catch((error: unknown) => error);
+    expect(proxy).toMatchObject({ status: 502, message: "Bad Gateway" });
+    const bare = await answer(new Response(JSON.stringify({}), { status: 500 })).reportXml(7).catch((error: unknown) => error);
+    expect(bare).toMatchObject({ status: 500, message: "HTTP 500" });
+    const offline = await answer(new TypeError("Failed to fetch")).reportXml(7).catch((error: unknown) => error);
+    expect(offline).toMatchObject({ status: 0, message: "Failed to fetch" });
+    const odd = await answer("odd").reportXml(7).catch((error: unknown) => error);
+    expect(odd).toMatchObject({ status: 0, message: "odd" });
   });
 });

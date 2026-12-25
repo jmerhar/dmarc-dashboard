@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "./App.svelte";
-import { ME, NO_MAILBOX, fakeApi, fakeAuthenticator, refuse, settings } from "./testing";
+import { ME, NO_MAILBOX, alert, domainData, fakeApi, fakeAuthenticator, fetcherData, overviewData, refuse, report, reportPage, settings } from "./testing";
 
 afterEach(() => {
   localStorage.clear();
@@ -193,5 +193,63 @@ describe("starting", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("That took too long; try again.");
     await fireEvent.click(screen.getByRole("button", { name: "Not now" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Set it up" })).not.toBeInTheDocument());
+  });
+});
+
+describe("the dashboard's pages", () => {
+  const answers = () => ({
+    "GET /setup": { required: false },
+    "GET /auth/me": ME,
+    "GET /settings": settings(),
+    "GET /overview": overviewData(),
+    "GET /domains/example.com": domainData(),
+    "GET /domains": ["example.com"],
+    "GET /reports": reportPage(),
+    "GET /reports/7": report(),
+    "GET /alerts": [alert(), alert({ id: 2, status: "acknowledged" }), alert({ id: 3 })],
+    "POST /alerts/1/acknowledge": alert({ status: "acknowledged" }),
+    "GET /fetcher": fetcherData(),
+  });
+
+  it("moves from the overview to a domain, its reports and one report, keeping the right tab current", async () => {
+    const { api } = fakeApi(answers());
+    render(App, { api, authenticator: fakeAuthenticator() });
+
+    await fireEvent.click(await screen.findByRole("link", { name: "example.com" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "example.com" })).toBeInTheDocument();
+    const nav = within(screen.getByRole("navigation", { name: "Main navigation" }));
+    expect(nav.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+
+    await fireEvent.click(await screen.findByRole("link", { name: "Its reports" }));
+    expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Domain")).toHaveValue("example.com");
+    expect(nav.getByRole("link", { name: "Reports" })).toHaveAttribute("aria-current", "page");
+
+    location.hash = "#/reports/7";
+    expect(await screen.findByRole("heading", { name: "google.com on example.com" })).toBeInTheDocument();
+    expect(nav.getByRole("link", { name: "Reports" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("opens the alerts and the fetcher, with the open alerts counted on the tab", async () => {
+    const { api } = fakeApi(answers());
+    render(App, { api, authenticator: fakeAuthenticator() });
+    const tab = await screen.findByRole("link", { name: /^Alerts/ });
+    await waitFor(() => expect(tab).toHaveTextContent("2"));
+
+    await fireEvent.click(tab);
+    expect(await screen.findByRole("heading", { level: 1, name: "Alerts" })).toBeInTheDocument();
+    await fireEvent.click((await screen.findAllByRole("button", { name: "Acknowledge" }))[0]!);
+    await waitFor(() => expect(screen.getAllByText("Acknowledged").length).toBeGreaterThan(1));
+
+    await fireEvent.click(screen.getByRole("link", { name: "Fetcher" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Fetcher" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Fetcher" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("shows no count on the tab when nothing is open", async () => {
+    const { api } = fakeApi({ ...answers(), "GET /alerts": [alert({ status: "acknowledged" })] });
+    render(App, { api, authenticator: fakeAuthenticator() });
+    await screen.findByRole("heading", { name: "Overview" });
+    await waitFor(() => expect(screen.getByRole("link", { name: /^Alerts/ })).toHaveTextContent(/^Alerts$/));
   });
 });

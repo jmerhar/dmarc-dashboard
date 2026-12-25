@@ -107,4 +107,11 @@ describe("AlertsForm", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Send a test" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The notification could not be sent; check the URL.");
   });
+
+  it("asks for the URL again when the saved one can no longer be read", () => {
+    form({}, { ...SAVED, notify_url_unreadable: true });
+    expect(screen.getByText(/can no longer be read, so no alert is sent/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Notification URL/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Keep the saved URL" })).not.toBeInTheDocument();
+  });
 });

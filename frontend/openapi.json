@@ -190,6 +190,10 @@
             "title": "Notify Url Set",
             "type": "boolean"
           },
+          "notify_url_unreadable": {
+            "title": "Notify Url Unreadable",
+            "type": "boolean"
+          },
           "thresholds": {
             "items": {
               "$ref": "#/components/schemas/ThresholdOut"
@@ -201,6 +205,7 @@
         "required": [
           "notify_url",
           "notify_url_set",
+          "notify_url_unreadable",
           "notify_resolved",
           "thresholds"
         ],
@@ -700,6 +705,18 @@
             "title": "Fail",
             "type": "integer"
           },
+          "last_report_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Report Day"
+          },
           "last_report_end": {
             "anyOf": [
               {
@@ -792,6 +809,7 @@
           "readiness",
           "open_alerts",
           "last_report_end",
+          "last_report_day",
           "days"
         ],
         "title": "DomainCard",
@@ -863,6 +881,19 @@
         "title": "DomainForwarding",
         "type": "object"
       },
+      "DomainIn": {
+        "properties": {
+          "ignored": {
+            "title": "Ignored",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ignored"
+        ],
+        "title": "DomainIn",
+        "type": "object"
+      },
       "DomainOut": {
         "description": "Everything known about one domain over the period.",
         "properties": {
@@ -919,6 +950,22 @@
           },
           "forwarding": {
             "$ref": "#/components/schemas/ForwardingReport"
+          },
+          "ignored": {
+            "title": "Ignored",
+            "type": "boolean"
+          },
+          "last_report_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Report Day"
           },
           "mismatch": {
             "anyOf": [
@@ -978,8 +1025,10 @@
         },
         "required": [
           "name",
+          "ignored",
           "since",
           "until",
+          "last_report_day",
           "core",
           "days",
           "senders",
@@ -1158,6 +1207,24 @@
           "reasons"
         ],
         "title": "DomainReadiness",
+        "type": "object"
+      },
+      "DomainSettingsOut": {
+        "properties": {
+          "ignored": {
+            "title": "Ignored",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "ignored"
+        ],
+        "title": "DomainSettingsOut",
         "type": "object"
       },
       "DomainTotals": {
@@ -1460,6 +1527,11 @@
           "folder": {
             "title": "Folder",
             "type": "string"
+          },
+          "target": {
+            "default": false,
+            "title": "Target",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1940,6 +2012,10 @@
             "title": "Password Set",
             "type": "boolean"
           },
+          "password_unreadable": {
+            "title": "Password Unreadable",
+            "type": "boolean"
+          },
           "port": {
             "title": "Port",
             "type": "integer"
@@ -1989,6 +2065,7 @@
           "security",
           "username",
           "password_set",
+          "password_unreadable",
           "folders",
           "search",
           "after_fetch",
@@ -2199,6 +2276,13 @@
             "title": "Domains",
             "type": "array"
           },
+          "ignored_domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Domains",
+            "type": "array"
+          },
           "messages": {
             "title": "Messages",
             "type": "integer"
@@ -2222,6 +2306,7 @@
           "since",
           "until",
           "domains",
+          "ignored_domains",
           "alerts",
           "reports",
           "messages",
@@ -3911,7 +3996,7 @@
     },
     "/api/alerts/{alert_id}/unacknowledge": {
       "post": {
-        "description": "Open an acknowledged alert again; it is not notified a second time.",
+        "description": "Open an acknowledged alert again; it is notified next only if it never was before.",
         "operationId": "unacknowledge_api_alerts__alert_id__unacknowledge_post",
         "parameters": [
           {
@@ -4287,7 +4372,7 @@
     },
     "/api/domains": {
       "get": {
-        "description": "The names of every domain reports have arrived for.",
+        "description": "The names of every domain reports have arrived for, ignored ones included.",
         "operationId": "list_domains_api_domains_get",
         "responses": {
           "200": {
@@ -4363,6 +4448,57 @@
           }
         },
         "summary": "Domain Detail",
+        "tags": [
+          "dashboard"
+        ]
+      },
+      "put": {
+        "description": "Ignore a domain, or follow it again.\n\nIts reports are kept either way. Ignoring resolves its alerts at once rather than at the next\nevaluation; following it again asks the fetcher to check its records now.",
+        "operationId": "update_domain_api_domains__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DomainIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Domain",
         "tags": [
           "dashboard"
         ]
@@ -4680,7 +4816,7 @@
     },
     "/api/reports/{report_id}/xml": {
       "get": {
-        "description": "The report's XML, decompressed, for reading in the browser.",
+        "description": "The report's XML, decompressed in a worker thread, for reading in the browser.",
         "operationId": "report_xml_api_reports__report_id__xml_get",
         "parameters": [
           {
@@ -4724,6 +4860,8 @@
             "name": "key",
             "required": true,
             "schema": {
+              "maxLength": 255,
+              "minLength": 1,
               "title": "Key",
               "type": "string"
             }
@@ -4758,6 +4896,8 @@
             "name": "key",
             "required": true,
             "schema": {
+              "maxLength": 255,
+              "minLength": 1,
               "title": "Key",
               "type": "string"
             }
@@ -4944,7 +5084,7 @@
     },
     "/api/settings/mailbox": {
       "put": {
-        "description": "Save the mailbox, and ask the fetcher to read it at once.",
+        "description": "Save the mailbox, and ask the fetcher to read it at once.\n\nA different server or account is another mailbox, so how far the old one's folders were read\nis forgotten, and the new one is read from its start date.",
         "operationId": "save_mailbox_api_settings_mailbox_put",
         "requestBody": {
           "content": {
@@ -4986,7 +5126,7 @@
     },
     "/api/settings/mailbox/test": {
       "post": {
-        "description": "Log in to the mailbox ``body`` describes and count its folders, without saving anything.",
+        "description": "Log in to the mailbox ``body`` describes and count its folders, without saving anything.\n\nWith messages moved after fetching, the folder they go to is checked too and flagged as the\ntarget.",
         "operationId": "test_mailbox_api_settings_mailbox_test_post",
         "requestBody": {
           "content": {

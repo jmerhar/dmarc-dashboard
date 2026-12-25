@@ -32,7 +32,7 @@
   const saved = untrack(() => alerts);
   let current = $state(saved);
   /** Whether the URL is being typed, rather than the saved one kept. */
-  let editing = $state(!saved?.notify_url_set);
+  let editing = $state(!saved?.notify_url_set || !!saved?.notify_url_unreadable);
   let url = $state("");
   let notifyResolved = $state(saved?.notify_resolved ?? false);
   const values = $state<Record<string, number | null>>(
@@ -58,7 +58,7 @@
     error = notice = "";
     try {
       current = await api.saveAlerts(body());
-      editing = !current.notify_url_set;
+      editing = !current.notify_url_set || current.notify_url_unreadable;
       url = "";
       onSaved(current);
     } catch (failure) {
@@ -81,6 +81,9 @@
 </script>
 
 <form class="card" onsubmit={save}>
+  {#if current?.notify_url_unreadable}
+    <p class="alert warn">The saved notification URL can no longer be read, so no alert is sent; enter it again.</p>
+  {/if}
   {#if editing}
     <label>
       Notification URL
@@ -91,7 +94,7 @@
         {#if current?.notify_url_set}Leave it empty to turn notifications off.{/if}
       </small>
     </label>
-    {#if current?.notify_url_set}
+    {#if current?.notify_url_set && !current.notify_url_unreadable}
       <button type="button" class="link" onclick={() => ((editing = false), (url = ""))}>Keep the saved URL</button>
     {/if}
   {:else}

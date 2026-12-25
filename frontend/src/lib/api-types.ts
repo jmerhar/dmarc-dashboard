@@ -95,7 +95,7 @@ export interface paths {
         put?: never;
         /**
          * Unacknowledge
-         * @description Open an acknowledged alert again; it is not notified a second time.
+         * @description Open an acknowledged alert again; it is notified next only if it never was before.
          */
         post: operations["unacknowledge_api_alerts__alert_id__unacknowledge_post"];
         delete?: never;
@@ -324,7 +324,7 @@ export interface paths {
         };
         /**
          * List Domains
-         * @description The names of every domain reports have arrived for.
+         * @description The names of every domain reports have arrived for, ignored ones included.
          */
         get: operations["list_domains_api_domains_get"];
         put?: never;
@@ -347,7 +347,14 @@ export interface paths {
          * @description One domain in depth: figures, senders, readiness, coverage, DNS and its alerts.
          */
         get: operations["domain_detail_api_domains__name__get"];
-        put?: never;
+        /**
+         * Update Domain
+         * @description Ignore a domain, or follow it again.
+         *
+         *     Its reports are kept either way. Ignoring resolves its alerts at once rather than at the next
+         *     evaluation; following it again asks the fetcher to check its records now.
+         */
+        put: operations["update_domain_api_domains__name__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -504,7 +511,7 @@ export interface paths {
         };
         /**
          * Report Xml
-         * @description The report's XML, decompressed, for reading in the browser.
+         * @description The report's XML, decompressed in a worker thread, for reading in the browser.
          */
         get: operations["report_xml_api_reports__report_id__xml_get"];
         put?: never;
@@ -630,6 +637,9 @@ export interface paths {
         /**
          * Save Mailbox
          * @description Save the mailbox, and ask the fetcher to read it at once.
+         *
+         *     A different server or account is another mailbox, so how far the old one's folders were read
+         *     is forgotten, and the new one is read from its start date.
          */
         put: operations["save_mailbox_api_settings_mailbox_put"];
         post?: never;
@@ -651,6 +661,9 @@ export interface paths {
         /**
          * Test Mailbox
          * @description Log in to the mailbox ``body`` describes and count its folders, without saving anything.
+         *
+         *     With messages moved after fetching, the folder they go to is checked too and flagged as the
+         *     target.
          */
         post: operations["test_mailbox_api_settings_mailbox_test_post"];
         delete?: never;
@@ -771,6 +784,8 @@ export interface components {
             notify_url: string | null;
             /** Notify Url Set */
             notify_url_set: boolean;
+            /** Notify Url Unreadable */
+            notify_url_unreadable: boolean;
             /** Thresholds */
             thresholds: components["schemas"]["ThresholdOut"][];
         };
@@ -970,6 +985,8 @@ export interface components {
             days: components["schemas"]["DayPoint"][];
             /** Fail */
             fail: number;
+            /** Last Report Day */
+            last_report_day: string | null;
             /** Last Report End */
             last_report_end: string | null;
             /** Messages */
@@ -1019,6 +1036,11 @@ export interface components {
             /** Unaligned */
             unaligned: number;
         };
+        /** DomainIn */
+        DomainIn: {
+            /** Ignored */
+            ignored: boolean;
+        };
         /**
          * DomainOut
          * @description Everything known about one domain over the period.
@@ -1036,6 +1058,10 @@ export interface components {
             /** Failing Subnets */
             failing_subnets: components["schemas"]["FailingSubnet"][];
             forwarding: components["schemas"]["ForwardingReport"];
+            /** Ignored */
+            ignored: boolean;
+            /** Last Report Day */
+            last_report_day: string | null;
             mismatch: components["schemas"]["PolicyMismatch"] | null;
             /** Name */
             name: string;
@@ -1124,6 +1150,13 @@ export interface components {
             until: string;
             /** Verdict */
             verdict: string;
+        };
+        /** DomainSettingsOut */
+        DomainSettingsOut: {
+            /** Ignored */
+            ignored: boolean;
+            /** Name */
+            name: string;
         };
         /**
          * DomainTotals
@@ -1241,6 +1274,11 @@ export interface components {
             exists: boolean;
             /** Folder */
             folder: string;
+            /**
+             * Target
+             * @default false
+             */
+            target: boolean;
         };
         /** FolderOut */
         FolderOut: {
@@ -1417,6 +1455,8 @@ export interface components {
             host: string | null;
             /** Password Set */
             password_set: boolean;
+            /** Password Unreadable */
+            password_unreadable: boolean;
             /** Port */
             port: number;
             /** Search */
@@ -1497,6 +1537,8 @@ export interface components {
             aligned_pass: number;
             /** Domains */
             domains: components["schemas"]["DomainCard"][];
+            /** Ignored Domains */
+            ignored_domains: string[];
             /** Messages */
             messages: number;
             /** Reports */
@@ -2567,6 +2609,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DomainOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_domain_api_domains__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DomainIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainSettingsOut"];
                 };
             };
             /** @description Validation Error */

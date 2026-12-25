@@ -28,6 +28,8 @@
 
   // The form starts from the saved mailbox, and is the person's to change from there.
   const saved = untrack(() => mailbox);
+  /** The mailbox as last saved, which the password belongs to. */
+  let basis = $state(saved);
   let preset = $state(saved?.host ? presetFor(saved.host) : PRESETS[0]!.id);
   const chosen = PRESETS.find((one) => one.id === preset);
   let host = $state(saved?.host ?? chosen?.host ?? "");
@@ -49,6 +51,22 @@
   let result = $state<ConnectionTest | null>(null);
 
   const hint = $derived(PRESETS.find((one) => one.id === preset)?.hint ?? "");
+
+  /**
+   * Why the password must be typed: none is saved, the saved one can no longer be read, or the
+   * server or account changed (another mailbox, whose password the saved one is not). Empty when
+   * the saved one can be kept.
+   */
+  const passwordNeeded = $derived.by(() => {
+    if (!passwordSet) return "none";
+    if (basis?.password_unreadable) return "The saved password can no longer be read; enter it again.";
+    const moved =
+      host.trim() !== (basis?.host ?? "") ||
+      port !== basis?.port ||
+      security !== basis?.security ||
+      username.trim() !== (basis?.username ?? "");
+    return moved ? "Another server or account needs its password." : "";
+  });
 
   /** Fill the server in from the chosen provider; "Other" leaves it as it is. */
   function applyPreset(): void {
@@ -88,6 +106,7 @@
       const answer = await api.saveMailbox(body());
       password = "";
       passwordSet = answer.password_set;
+      basis = answer;
       onSaved(answer);
     } catch (failure) {
       error = errorMessage(failure);
@@ -142,11 +161,12 @@
       <input
         type="password"
         bind:value={password}
-        required={!passwordSet}
+        required={passwordNeeded !== ""}
         maxlength="500"
-        placeholder={passwordSet ? "unchanged" : ""}
+        placeholder={passwordNeeded ? "" : "unchanged"}
         autocomplete="off"
       />
+      {#if passwordNeeded && passwordNeeded !== "none"}<small>{passwordNeeded}</small>{/if}
     </label>
   </div>
   {#if hint}<p class="hint"><small>{hint}</small></p>{/if}

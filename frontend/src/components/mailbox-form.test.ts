@@ -181,4 +181,42 @@ describe("MailboxForm", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Enter the mailbox's password.");
   });
+
+  it("keeps the saved password for the same mailbox, and asks for it for another server or account", async () => {
+    form({ "PUT /settings/mailbox": { ...SAVED, host: "imap.example.net" } }, SAVED);
+    const password = () => screen.getByLabelText(/^Password/);
+    expect(password()).not.toBeRequired();
+    expect(password()).toHaveAttribute("placeholder", "unchanged");
+    await choose("Provider", "other");
+    await fill("Server", "imap.example.net");
+    expect(password()).toBeRequired();
+    expect(password()).toHaveAttribute("placeholder", "");
+    expect(screen.getByText("Another server or account needs its password.")).toBeInTheDocument();
+    await fill("Server", "imap.example.com");
+    expect(password()).not.toBeRequired();
+    await fill("Username", "other@example.com");
+    expect(password()).toBeRequired();
+    await fill("Username", "dmarc@example.com");
+    await choose("Security", "starttls");
+    expect(password()).toBeRequired();
+    await choose("Security", "tls");
+    await fill("Port", "143");
+    expect(password()).toBeRequired();
+    await fill("Port", "993");
+    await fill("Server", "imap.example.net");
+    await fill(/^Password/, "secret");
+    await submit();
+    await vi.waitFor(() => expect(password()).not.toBeRequired());
+  });
+
+  it("asks for the password again when the saved one can no longer be read", () => {
+    form({}, { ...SAVED, password_unreadable: true, status: "password_unreadable" });
+    expect(screen.getByLabelText(/^Password/)).toBeRequired();
+    expect(screen.getByText("The saved password can no longer be read; enter it again.")).toBeInTheDocument();
+  });
+
+  it("compares against a saved mailbox without a server or account", async () => {
+    form({}, { ...SAVED, host: null, username: null });
+    expect(screen.getByLabelText(/^Password/)).toBeRequired();
+  });
 });

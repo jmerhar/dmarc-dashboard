@@ -96,4 +96,9 @@ describe("Settings", () => {
     page({ "GET /settings": refuse(500, "boom") });
     expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong (boom).");
   });
+
+  it("says when the saved password can no longer be read", async () => {
+    page({}, settings({ mailbox: { password_unreadable: true, status: "password_unreadable" } }));
+    expect(await screen.findByText("The saved password can no longer be read.")).toBeInTheDocument();
+  });
 });

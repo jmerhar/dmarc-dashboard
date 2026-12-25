@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import {
+  alertKind,
+  alertState,
+  forwardingCategory,
+  messageOutcome,
+  policyStatus,
+  readinessStatus,
+  runState,
+  senderKind,
+  severity,
+  severityRank,
+} from "./labels";
+
+describe("labels", () => {
+  it("names each state with a tone, and anything unknown neutrally", () => {
+    expect(policyStatus("enforcing")).toEqual({ label: "Enforcing", tone: "good" });
+    expect(policyStatus(null)).toEqual({ label: "No policy seen", tone: "neutral" });
+    expect(readinessStatus("almost").tone).toBe("warn");
+    expect(readinessStatus(undefined).label).toBe("No readiness yet");
+    expect(alertKind("suspicious").label).toBe("Suspicious");
+    expect(alertKind("odd")).toEqual({ label: "odd", tone: "neutral" });
+    expect(alertState("resolved").tone).toBe("good");
+    expect(alertState("odd").label).toBe("odd");
+    expect(severity("problem").tone).toBe("bad");
+    expect(severity("odd").label).toBe("odd");
+    expect(runState("failed").label).toBe("Failed");
+    expect(runState(null).label).toBe("Not yet");
+    expect(runState("odd").label).toBe("odd");
+    expect(messageOutcome("imported").tone).toBe("good");
+    expect(messageOutcome("odd").label).toBe("odd");
+  });
+
+  it("orders severities worst first, unknown ones last", () => {
+    expect(["info", "odd", "problem", "warning"].sort((a, b) => severityRank(a) - severityRank(b))).toEqual([
+      "problem",
+      "warning",
+      "info",
+      "odd",
+    ]);
+  });
+
+  it("names sender kinds and forwarding categories", () => {
+    expect(senderKind("esp")).toBe("Email service");
+    expect(senderKind("odd")).toBe("odd");
+    expect(forwardingCategory("dkim_broken")).toBe("DKIM broken in transit");
+    expect(forwardingCategory("new_reason")).toBe("new reason");
+  });
+});

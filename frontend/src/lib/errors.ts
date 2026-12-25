@@ -17,6 +17,9 @@ const BY_CODE: Record<string, string> = {
   passkey_expired: "That took too long; try again.",
   passkey_exists: "This device already has a passkey here.",
   not_found: "That is no longer here.",
+  file_missing: "The report's file is no longer in the archive.",
+  unreadable: "The report's file could not be read.",
+  resolved: "That alert has already resolved.",
   invalid: "Some of that is not valid.",
 };
 

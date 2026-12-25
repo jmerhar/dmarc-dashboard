@@ -2,8 +2,11 @@
   import { LoginForm, PasskeyOffer } from "@jmerhar/jigkit/auth/svelte";
   import { AppNav, type NavSwitch } from "@jmerhar/jigkit/nav/svelte";
   import { browserAuthenticator, type Authenticator } from "@jmerhar/jigkit/passkeys";
+  import Bell from "@lucide/svelte/icons/bell";
   import CircleUser from "@lucide/svelte/icons/circle-user";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
+  import FileText from "@lucide/svelte/icons/file-text";
+  import Inbox from "@lucide/svelte/icons/inbox";
   import LayoutDashboard from "@lucide/svelte/icons/layout-dashboard";
   import LogOut from "@lucide/svelte/icons/log-out";
   import Monitor from "@lucide/svelte/icons/monitor";
@@ -16,10 +19,16 @@
   import { errorMessage } from "./lib/errors";
   import { memory } from "./lib/passkeys";
   import { preferences } from "./lib/preferences.svelte";
-  import { parseRoute, routeHref, type Route } from "./lib/routes";
+  import { live } from "./lib/live";
+  import { parseRoute, routeHref, section, type Route } from "./lib/routes";
   import { chooseTheme, type Theme } from "./lib/theme";
   import Account from "./pages/Account.svelte";
+  import Alerts from "./pages/Alerts.svelte";
+  import Domain from "./pages/Domain.svelte";
+  import Fetcher from "./pages/Fetcher.svelte";
   import Overview from "./pages/Overview.svelte";
+  import Report from "./pages/Report.svelte";
+  import Reports from "./pages/Reports.svelte";
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
 
@@ -33,6 +42,21 @@
   let me = $state<Me | null>(null);
   let problem = $state("");
   let offerPasskey = $state(false);
+  /** Open alerts, for the navigation's badge; nothing until known. */
+  let openAlerts = $state(0);
+
+  /** Count the open alerts for the badge; a failure leaves the badge as it was. */
+  async function countAlerts(): Promise<void> {
+    const active = await api.alerts("active").catch(() => null);
+    if (Array.isArray(active)) openAlerts = active.filter((alert) => alert.status === "open").length;
+  }
+
+  const loggedIn = $derived(stage === "ready" && me !== null);
+
+  // While logged in, the badge follows the alerts as the pages do their data.
+  $effect(() => {
+    if (loggedIn) return live(countAlerts);
+  });
 
   async function start(): Promise<void> {
     try {
@@ -57,6 +81,9 @@
     route = { page: "overview" };
     stage = "ready";
   }
+
+  /** The navigation entry the page shown belongs under. */
+  const current = $derived(section(route));
 
   const switches = $derived<NavSwitch[]>([
     {
@@ -129,13 +156,22 @@
     brand="DMARC Dashboard"
     home={routeHref({ page: "overview" })}
     pages={[
-      { label: "Overview", href: routeHref({ page: "overview" }), icon: LayoutDashboard, current: route.page === "overview" },
-      { label: "Settings", href: routeHref({ page: "settings" }), icon: SettingsIcon, current: route.page === "settings" },
+      { label: "Overview", href: routeHref({ page: "overview" }), icon: LayoutDashboard, current: current === "overview" },
+      { label: "Reports", href: routeHref({ page: "reports" }), icon: FileText, current: current === "reports" },
+      {
+        label: "Alerts",
+        href: routeHref({ page: "alerts" }),
+        icon: Bell,
+        current: current === "alerts",
+        badge: openAlerts > 0 ? openAlerts : undefined,
+      },
+      { label: "Fetcher", href: routeHref({ page: "fetcher" }), icon: Inbox, current: current === "fetcher" },
+      { label: "Settings", href: routeHref({ page: "settings" }), icon: SettingsIcon, current: current === "settings" },
     ]}
     account={{
       name: me.name,
       icon: CircleUser,
-      items: [{ label: "Account", href: routeHref({ page: "account" }), icon: User, current: route.page === "account" }],
+      items: [{ label: "Account", href: routeHref({ page: "account" }), icon: User, current: current === "account" }],
       switches,
       logOut: { label: "Log out", icon: LogOut, onclick: () => void logOut() },
     }}
@@ -156,12 +192,24 @@
       {authenticator}
       {errorMessage}
     />
-    {#if route.page === "settings"}
-      <Settings {api} />
-    {:else if route.page === "account"}
-      <Account {api} {authenticator} bind:me />
-    {:else}
-      <Overview {api} />
-    {/if}
+    {#key routeHref(route)}
+      {#if route.page === "settings"}
+        <Settings {api} />
+      {:else if route.page === "account"}
+        <Account {api} {authenticator} bind:me />
+      {:else if route.page === "domain"}
+        <Domain {api} name={route.name} />
+      {:else if route.page === "reports"}
+        <Reports {api} domain={route.domain} />
+      {:else if route.page === "report"}
+        <Report {api} id={route.id} />
+      {:else if route.page === "alerts"}
+        <Alerts {api} onChanged={() => void countAlerts()} />
+      {:else if route.page === "fetcher"}
+        <Fetcher {api} />
+      {:else}
+        <Overview {api} />
+      {/if}
+    {/key}
   </main>
 {/if}
