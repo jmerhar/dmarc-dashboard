@@ -16,6 +16,7 @@ from dmarc_dashboard.dns_checks import (
     DnsResolver,
     DomainCheck,
     Finding,
+    carry_forward,
     check_dkim,
     check_dmarc,
     check_domain,
@@ -733,6 +734,7 @@ async def test_check_domain_gathers_records_and_sorts_findings() -> None:
         "dmarc_np_missing",
         "spf_softfail_all",
     ]
+    assert [f.check for f in result.findings] == ["dmarc", "dmarc", "dkim", "dmarc", "spf"]
 
 
 @pytest.mark.parametrize(
@@ -843,3 +845,127 @@ def test_diff_skips_checks_that_failed() -> None:
     current.failed_checks.append("dkim")
 
     assert diff_checks(previous, current) == []
+
+
+def test_diff_compares_a_part_carried_through_an_outage_with_what_was_carried() -> None:
+    during = snapshot(failed_checks=["dmarc"], carried={"dmarc": "2026-03-01T00:00:00+00:00"})
+    weakened = snapshot(dmarc_record="v=DMARC1; p=none")
+
+    (finding,) = diff_checks(during.to_dict(), weakened)
+
+    assert finding.code == "dmarc_policy_weakened"
+
+
+# --- Carrying parts forward through an outage ------------------------------------------------
+
+THEN = "2026-03-01T00:00:00+00:00"
+
+
+def a_finding(code: str, check: str | None) -> Finding:
+    """A warning with ``code`` found by the part ``check``."""
+    return Finding(code, "warning", f"{code} happened", check=check)
+
+
+def outage(*parts: str) -> DomainCheck:
+    """A check of example.com in which ``parts`` failed and found nothing else."""
+    return DomainCheck(
+        "example.com",
+        failed_checks=list(parts),
+        findings=[
+            Finding("dns_lookup_failed", "warning", "failed", {"check": p}, check=p) for p in parts
+        ],
+    )
+
+
+def test_nothing_is_carried_without_a_previous_check() -> None:
+    current = outage("dmarc")
+    assert carry_forward(current, None, THEN) == outage("dmarc")
+
+
+def test_each_failed_part_takes_its_records_and_findings_from_the_previous_check() -> None:
+    previous = DomainCheck(
+        "example.com",
+        dmarc_record=GOOD_DMARC,
+        dmarc_inherited_from="parent.example",
+        spf_record="v=spf1 -all",
+        spf_lookups=0,
+        dkim={"s1": "v=DKIM1; p=AAAA"},
+        mx=["mx.example.com"],
+        mta_sts="v=STSv1; id=1",
+        tls_rpt="v=TLSRPTv1; rua=mailto:t@example.com",
+        findings=[
+            a_finding("dmarc_np_missing", "dmarc"),
+            a_finding("spf_x", "spf"),
+            a_finding("dkim_x", "dkim"),
+            a_finding("mx_missing", "mail"),
+        ],
+    )
+
+    merged = carry_forward(outage("dmarc", "dkim", "mail"), previous.to_dict(), THEN)
+
+    assert (merged.dmarc_record, merged.dmarc_inherited_from) == (GOOD_DMARC, "parent.example")
+    assert merged.dkim == {"s1": "v=DKIM1; p=AAAA"}
+    assert (merged.mx, merged.mta_sts, merged.tls_rpt) == (
+        ["mx.example.com"],
+        "v=STSv1; id=1",
+        "v=TLSRPTv1; rua=mailto:t@example.com",
+    )
+    assert (merged.spf_record, merged.spf_lookups) == (None, None)
+    assert sorted(codes(merged.findings)) == sorted(
+        ["dns_lookup_failed"] * 3 + ["dmarc_np_missing", "dkim_x", "mx_missing"]
+    )
+    assert merged.carried == {"dmarc": THEN, "dkim": THEN, "mail": THEN}
+    assert merged.failed_checks == ["dmarc", "dkim", "mail"]
+
+
+def test_a_part_carried_into_the_previous_check_keeps_its_original_date() -> None:
+    previous = DomainCheck(
+        "example.com",
+        dmarc_record=GOOD_DMARC,
+        failed_checks=["dmarc"],
+        carried={"dmarc": "2026-02-01T00:00:00+00:00"},
+        findings=[
+            Finding("dns_lookup_failed", "warning", "failed", {"check": "dmarc"}, check="dmarc"),
+            a_finding("dmarc_np_missing", "dmarc"),
+        ],
+    )
+
+    merged = carry_forward(outage("dmarc"), previous, THEN)
+
+    assert merged.dmarc_record == GOOD_DMARC
+    assert merged.carried == {"dmarc": "2026-02-01T00:00:00+00:00"}
+    assert codes(merged.findings).count("dns_lookup_failed") == 1
+
+
+def test_a_part_that_failed_before_without_a_record_carries_nothing() -> None:
+    previous = outage("spf")
+
+    merged = carry_forward(outage("spf"), previous, THEN)
+
+    assert merged.carried == {}
+    assert codes(merged.findings) == ["dns_lookup_failed"]
+
+
+@pytest.mark.parametrize(
+    ("code", "part"),
+    [
+        ("dmarc_policy_none", "dmarc"),
+        ("spf_softfail_all", "spf"),
+        ("dkim_key_weak", "dkim"),
+        ("no_mail_spf_not_strict", "mail"),
+        ("mta_sts_missing", "mail"),
+    ],
+)
+def test_findings_stored_without_their_part_are_told_by_their_code(code: str, part: str) -> None:
+    previous = {"domain": "example.com", "findings": [a_finding(code, None).to_dict()]}
+    assert "check" not in previous["findings"][0]
+
+    for failed in ("dmarc", "spf", "dkim", "mail"):
+        merged = carry_forward(outage(failed), previous, THEN)
+        assert (code in codes(merged.findings)) == (failed == part)
+
+
+def test_a_findings_part_round_trips_through_its_dict() -> None:
+    finding = a_finding("spf_x", "spf")
+    assert finding.to_dict()["check"] == "spf"
+    assert Finding.from_dict(finding.to_dict()) == finding

@@ -335,8 +335,15 @@ def _login(conn: imaplib.IMAP4, config: ImapConfig) -> None:
     """Log in with LOGIN, or with AUTHENTICATE PLAIN when the credentials are not ASCII.
 
     LOGIN can only carry ASCII; PLAIN carries UTF-8. Any refusal is a :class:`MailAuthError`
-    except a dropped connection, which is a :class:`MailError`.
+    except a dropped connection, which is a :class:`MailError`. So is a server announcing
+    LOGINDISABLED, which refuses plaintext login on the connection whatever the credentials:
+    the credentials are not sent, and the error says to connect with TLS.
     """
+    if "LOGINDISABLED" in {cap.upper() for cap in conn.capabilities}:
+        raise MailError(
+            f"{config.host} refuses plaintext login on this connection (LOGINDISABLED); "
+            "connect with TLS, or with STARTTLS where the server offers it."
+        )
     try:
         if config.username.isascii() and config.password.isascii():
             conn.login(config.username, config.password)

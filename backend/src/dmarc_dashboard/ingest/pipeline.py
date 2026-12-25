@@ -55,8 +55,17 @@ async def ingest(
     file: ReportFile,
     source: str,
 ) -> Stored:
-    """Parse and keep one report; raises :class:`ReportError` when it is not one."""
-    report = parse_report(file.xml)
+    """Parse and keep one report; raises :class:`ReportError` when it is not one.
+
+    Anything the parser raises counts as the report being unreadable, since its content comes
+    from strangers; only storing it, in the database and the archive, can fail otherwise.
+    """
+    try:
+        report = parse_report(file.xml)
+    except ReportError:
+        raise
+    except Exception as error:
+        raise ReportError(f"could not be parsed: {type(error).__name__}: {error}") from error
     async with session_scope(sessionmaker, write=True) as db:
         return await store_report(db, data_dir, file, report, source)
 

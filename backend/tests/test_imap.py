@@ -124,6 +124,11 @@ class FakeClient:
         self.server._maybe_raise(name)
         return self.server.responses.get(name)
 
+    @property
+    def capabilities(self) -> tuple[str, ...]:
+        """The capabilities announced at connection, as :mod:`imaplib` keeps them."""
+        return tuple(self.server.capabilities)
+
     def starttls(self, ssl_context: ssl.SSLContext | None = None) -> tuple[str, list]:
         """Encrypt the connection."""
         return self._call("starttls", ssl_context) or ("OK", [b"Begin TLS"])
@@ -453,6 +458,19 @@ def test_wrong_password_is_an_auth_error(server: FakeServer) -> None:
         pass  # pragma: no cover
     assert "wrong" not in str(caught.value)
     assert "reports@example.com" in str(caught.value)
+    assert server.connections[0].closed
+
+
+def test_a_server_refusing_plaintext_login_is_told_to_use_encryption(server: FakeServer) -> None:
+    """LOGINDISABLED is not a credentials problem: nothing is sent and the fix is TLS."""
+    server.capabilities = ["IMAP4rev1", "LoginDisabled", "STARTTLS"]
+    with (
+        pytest.raises(MailError, match=r"refuses plaintext login .*LOGINDISABLED.*TLS") as caught,
+        source(server, security="starttls").open(),
+    ):
+        pass  # pragma: no cover
+    assert not isinstance(caught.value, MailAuthError)
+    assert server.commands("login") == server.commands("authenticate") == []
     assert server.connections[0].closed
 
 

@@ -161,8 +161,17 @@ async def test_two_reports_with_one_name_keep_both_files(sessionmaker, data_dir:
 def test_a_file_already_holding_the_bytes_is_reused(tmp_path: Path) -> None:
     (tmp_path / "name.xml").write_bytes(b"<a/>")
 
-    assert store._write_new(tmp_path, "name.xml", b"<a/>", "f" * 64) == tmp_path / "name.xml"
+    found = store._write_new(tmp_path, "name.xml", b"<a/>", "f" * 64)
+
+    assert found == (tmp_path / "name.xml", False)
     assert [p.name for p in tmp_path.iterdir()] == ["name.xml"]
+
+
+def test_a_file_written_under_a_free_name_is_created(tmp_path: Path) -> None:
+    assert store._write_new(tmp_path, "name.xml", b"<a/>", "f" * 64) == (
+        tmp_path / "name.xml",
+        True,
+    )
 
 
 def test_a_third_report_under_a_taken_name_is_refused(tmp_path: Path) -> None:
@@ -210,14 +219,93 @@ async def test_an_integrity_error_that_is_not_a_duplicate_is_raised(
         await keep(sessionmaker, data_dir, a_file(), bad)
 
 
-def test_forgetting_leaves_a_file_with_other_bytes(tmp_path: Path) -> None:
-    path = tmp_path / "x.xml"
-    path.write_bytes(b"<winner/>")
-    store._forget(path, b"<loser/>")
-    assert path.exists()
-    store._forget(path, b"<winner/>")
-    assert not path.exists()
-    store._forget(path, b"<winner/>")
+async def test_a_racing_copy_of_the_same_bytes_leaves_the_winners_file(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The loser found the winner's identical file in place, so the file is not the loser's."""
+    report = a_report()
+    first = await keep(sessionmaker, data_dir, a_file(b"<same/>"), report)
+    real = store._existing
+    calls = 0
+
+    async def miss_once(db, parsed, digest):
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else await real(db, parsed, digest)
+
+    monkeypatch.setattr(store, "_existing", miss_once)
+    stored = await keep(sessionmaker, data_dir, a_file(b"<same/>"), report)
+
+    assert stored == replace(first, status="duplicate")
+    async with session_scope(sessionmaker) as db:
+        row = await db.get(ReportRow, first.report_id)
+    assert (data_dir / row.file_path).read_bytes() == b"<same/>"
+
+
+async def test_a_file_already_in_place_is_never_removed_by_a_losing_copy(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file holding these bytes before the call is not this call's to remove."""
+    report = a_report()
+    await keep(sessionmaker, data_dir, a_file(b"<theirs/>"), report)
+    directory = data_dir / "reports/example.com/2026"
+    digest = store.sha256(b"<mine/>")
+    stem = archive_name(report, b"<mine/>").removesuffix(".xml")
+    orphan = directory / f"{stem}!{digest[:12]}.xml"
+    orphan.write_bytes(b"<mine/>")
+    real = store._existing
+    calls = 0
+
+    async def miss_once(db, parsed, digest):
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else await real(db, parsed, digest)
+
+    monkeypatch.setattr(store, "_existing", miss_once)
+
+    stored = await keep(sessionmaker, data_dir, a_file(b"<mine/>"), report)
+
+    assert stored.status == "duplicate"
+    assert orphan.read_bytes() == b"<mine/>"
+
+
+async def test_a_file_created_by_the_loser_but_named_by_the_winner_is_kept(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The loser created the file, and the winner's row, stored first, names it: it stays."""
+    report = a_report()
+    data = b"<same/>"
+    async with session_scope(sessionmaker, write=True) as db:
+        domain = Domain(name="example.com")
+        db.add(domain)
+        await db.flush()
+        db.add(
+            ReportRow(
+                domain_id=domain.id,
+                org_name="winner.example",
+                report_id="w-1",
+                begin=BEGIN,
+                end=END,
+                file_path=f"reports/example.com/2026/{archive_name(report, data)}",
+                sha256=store.sha256(data),
+                source="winner",
+            )
+        )
+    real = store._existing
+    calls = 0
+
+    async def miss_once(db, parsed, digest):
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else await real(db, parsed, digest)
+
+    monkeypatch.setattr(store, "_existing", miss_once)
+
+    stored = await keep(sessionmaker, data_dir, a_file(data), report)
+
+    assert stored.status == "duplicate"
+    kept = data_dir / "reports/example.com/2026" / archive_name(report, data)
+    assert kept.read_bytes() == data
 
 
 @pytest.mark.parametrize(
@@ -243,3 +331,41 @@ async def test_concurrent_copies_store_one_report(sessionmaker, data_dir: Path) 
     results = await asyncio.gather(*(keep_writing() for _ in range(3)))
     assert sorted(r.status for r in results) == ["duplicate", "duplicate", "new"]
     assert await count(sessionmaker, ReportRow) == 1
+
+
+async def test_records_go_in_batches_each_keeping_its_own_results(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store, "INSERT_BATCH", 2)
+    await keep(sessionmaker, data_dir, a_file(b"<first/>"), a_report("r-0"))
+    template = a_report().records[0]
+    records = tuple(
+        replace(
+            template,
+            source_ip=f"192.0.2.{n}",
+            auth_results=(AuthResult("dkim", "example.com", "pass", selector=f"s{n}"),) * (n % 3),
+        )
+        for n in range(5)
+    )
+    stored = await keep(
+        sessionmaker, data_dir, a_file(b"<second/>"), replace(a_report("r-1"), records=records)
+    )
+
+    async with session_scope(sessionmaker) as db:
+        rows = (
+            await db.execute(
+                select(RecordRow.source_ip, AuthResultRow.selector)
+                .outerjoin(AuthResultRow, AuthResultRow.record_id == RecordRow.id)
+                .where(RecordRow.report_id == stored.report_id)
+                .order_by(RecordRow.id, AuthResultRow.id)
+            )
+        ).all()
+    assert rows == [
+        ("192.0.2.0", None),
+        ("192.0.2.1", "s1"),
+        ("192.0.2.2", "s2"),
+        ("192.0.2.2", "s2"),
+        ("192.0.2.3", None),
+        ("192.0.2.4", "s4"),
+    ]
+    assert await count(sessionmaker, RecordRow) == 6

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from dmarc_dashboard.ingest import parse
 from dmarc_dashboard.ingest.parse import parse_report
 from dmarc_dashboard.ingest.types import (
     AuthResult,
@@ -276,3 +277,24 @@ def test_an_auth_result_needs_a_result() -> None:
 
     with pytest.raises(ReportError, match="<dkim> is missing <result>"):
         parse_report(report(records=record(rest=rest)))
+
+
+def test_a_report_with_too_many_records_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(parse, "MAX_RECORDS", 2)
+
+    assert len(parse_report(report(records=record() * 2)).records) == 2
+    with pytest.raises(ReportError, match="holds 3 records, more than the 2 accepted"):
+        parse_report(report(records=record() * 3))
+
+
+def test_the_record_cap_fits_within_the_size_cap() -> None:
+    """A report at the record cap, with typical records, still decompresses within the size cap."""
+    from dmarc_dashboard.ingest.extract import MAX_XML_SIZE
+
+    typical = record(
+        rest="<identifiers><header_from>example.com</header_from></identifiers>"
+        "<auth_results><dkim><domain>example.com</domain><result>pass</result>"
+        "<selector>s1</selector></dkim><spf><domain>example.com</domain>"
+        "<result>pass</result></spf></auth_results>"
+    )
+    assert len(report(records=typical * parse.MAX_RECORDS)) < MAX_XML_SIZE

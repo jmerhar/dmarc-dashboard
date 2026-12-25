@@ -91,8 +91,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
 
+def require_migrations(settings: Settings) -> None:
+    """Refuse to start without the migrations to check the database's schema against."""
+    if not settings.alembic_dir.is_dir():
+        raise SchemaNotCurrent(
+            f"there are no migrations at {settings.alembic_dir} to check the database against; "
+            "set ALEMBIC_DIR to the application's alembic directory"
+        )
+
+
 async def require_current_schema(settings: Settings) -> None:
     """Refuse to work on a database the web application has not migrated yet."""
+    require_migrations(settings)
     if not await schema_is_current(settings.resolved_database_url, settings.alembic_dir):
         raise SchemaNotCurrent(
             "the database is not at the current schema; start the web application, which "

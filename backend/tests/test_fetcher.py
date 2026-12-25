@@ -726,17 +726,233 @@ def test_a_header_that_cannot_be_decoded_is_left_out() -> None:
     assert fetcher._header({"Subject": ""}, "Subject") is None
 
 
+#: A message whose attachment header makes the email package's modern policy raise.
+POISON_HEADER = b"Content-Disposition: attachment; filename*=\"'"
+
+
+def poisoned(uid: int) -> MailMessage:
+    """A report message at ``uid`` whose attachment's header the modern parser trips over."""
+    raw = mail(uid, gzipped("ses")).raw
+    raw = raw.replace(b'Content-Disposition: attachment; filename="ses.xml.gz"', POISON_HEADER)
+    assert POISON_HEADER in raw
+    return MailMessage(MessageKey("INBOX", UIDVALIDITY, uid), raw)
+
+
+async def test_a_message_the_email_package_trips_over_does_not_stop_its_folder(
+    service: Fetcher, sessionmaker, mailbox: FakeMailbox
+) -> None:
+    await configure(sessionmaker, after_fetch="read")
+    mailbox.folders = {"INBOX": [poisoned(3), mail(4, gzipped("rfc7489"))]}
+
+    run = await service.fetch("schedule")
+
+    # The legacy policy reads the attachment the modern one trips over.
+    assert (run.status, run.messages, run.reports_new) == ("ok", 2, 2)
+    assert await cursors(sessionmaker) == {"INBOX": (7, 4)}
+    records = await seen(sessionmaker)
+    assert (records[3].outcome, records[3].detail) == ("imported", None)
+    assert records[4].outcome == "imported"
+    again = await service.fetch("schedule")
+    assert again.messages == 0
+
+
+@pytest.mark.parametrize(
+    "error", [IndexError("string index out of range"), RecursionError("too deep")]
+)
+async def test_a_message_that_cannot_be_taken_apart_is_failed_and_passed_over(
+    service: Fetcher, sessionmaker, mailbox: FakeMailbox, monkeypatch, error: Exception
+) -> None:
+    await configure(sessionmaker, after_fetch="read")
+    real = fetcher.report_files_in_message
+
+    def extract(raw: bytes, **kwargs: Any):
+        """Fail on the first message only, as a malformed one would."""
+        if b"<3.7@example.net>" in raw:
+            raise error
+        return real(raw, **kwargs)
+
+    monkeypatch.setattr(fetcher, "report_files_in_message", extract)
+    mailbox.folders = {"INBOX": [mail(3, gzipped("ses")), mail(4, gzipped("rfc7489"))]}
+
+    run = await service.fetch("schedule")
+
+    assert (run.status, run.error, run.messages, run.failures) == ("ok", None, 2, 1)
+    records = await seen(sessionmaker)
+    assert (records[3].outcome, records[3].reports) == ("failed", 0)
+    assert records[3].detail == f"unreadable message: {type(error).__name__}: {error}"
+    assert records[3].subject == "Report domain: example.com"
+    assert records[4].outcome == "imported"
+    assert await cursors(sessionmaker) == {"INBOX": (7, 4)}
+    assert [key.uid for key, _, _ in mailbox.actions] == [4]
+
+
+async def test_a_report_the_parser_trips_over_fails_only_its_message(
+    service: Fetcher, sessionmaker, mailbox: FakeMailbox, monkeypatch
+) -> None:
+    await configure(sessionmaker)
+    from dmarc_dashboard.ingest import pipeline
+
+    real = pipeline.parse_report
+
+    def parse(xml: bytes):
+        """Fail on one report, as a parser bug triggered by strange content would."""
+        if b"Example SES" in xml:
+            raise RecursionError("maximum recursion depth exceeded")
+        return real(xml)
+
+    monkeypatch.setattr(pipeline, "parse_report", parse)
+    mailbox.folders = {"INBOX": [mail(3, gzipped("ses")), mail(4, gzipped("rfc7489"))]}
+
+    run = await service.fetch("schedule")
+
+    assert (run.status, run.reports_new, run.failures) == ("ok", 1, 1)
+    records = await seen(sessionmaker)
+    assert records[3].outcome == "failed"
+    assert records[3].detail == (
+        "ses.xml.gz: could not be parsed: RecursionError: maximum recursion depth exceeded"
+    )
+    assert await cursors(sessionmaker) == {"INBOX": (7, 4)}
+
+
+async def test_a_failing_after_fetch_action_is_tried_once_and_the_round_reads_on(
+    service: Fetcher, sessionmaker, mailbox: FakeMailbox
+) -> None:
+    await configure(sessionmaker, after_fetch="move", after_fetch_folder="Gone")
+    tried: list[int] = []
+
+    def refuse(key: MessageKey, action: AfterFetch, target: str | None) -> None:
+        """Refuse the move, as a server does for a folder that does not exist."""
+        tried.append(key.uid)
+        raise MailError("Moving message 3 to 'Gone': [TRYCREATE] no such folder")
+
+    mailbox.after_fetch = refuse  # type: ignore[method-assign]
+    mailbox.folders = {
+        "INBOX": [
+            mail(3, gzipped("rfc7489")),
+            mail(4, gzipped("ses")),
+            mail(5, gzipped("rfc7489", report_id="other")),
+        ]
+    }
+
+    run = await service.fetch("schedule")
+
+    assert tried == [3]
+    assert (run.status, run.messages, run.reports_new) == ("failed", 3, 3)
+    assert run.error == (
+        "The after-fetch action failed, so it was not applied to the rest of the round's "
+        "messages: Moving message 3 to 'Gone': [TRYCREATE] no such folder"
+    )
+    assert await cursors(sessionmaker) == {"INBOX": (7, 5)}
+    records = await seen(sessionmaker)
+    assert records[3].outcome == "imported"
+    assert records[3].detail == (
+        "after-fetch action failed: Moving message 3 to 'Gone': [TRYCREATE] no such folder"
+    )
+    assert records[4].detail is None
+    async with session_scope(sessionmaker) as db:
+        config = await read_config(db)
+    assert (config.mail_status, config.mail_error) == ("error", run.error)
+
+
+async def test_an_after_fetch_failure_is_noted_beside_other_details_and_errors(
+    service: Fetcher, sessionmaker, mailbox: FakeMailbox
+) -> None:
+    await configure(sessionmaker, after_fetch="read")
+
+    def refuse(key: MessageKey, action: AfterFetch, target: str | None) -> None:
+        """Refuse to mark the message read."""
+        raise MailError("Marking message 3 read: NO")
+
+    mailbox.after_fetch = refuse  # type: ignore[method-assign]
+    mailbox.folders = {
+        "INBOX": [
+            mail(3, gzipped("rfc7489"), ("report.xml.gz", b"\x1f\x8b truncated")),
+            mail(4, gzipped("ses")),
+        ]
+    }
+    mailbox.fail_after, mailbox.error = 1, MailError("connection reset by the server")
+
+    run = await service.fetch("schedule")
+
+    assert run.status == "failed"
+    assert run.error.splitlines() == [
+        "connection reset by the server",
+        "The after-fetch action failed, so it was not applied to the rest of the round's "
+        "messages: Marking message 3 read: NO",
+    ]
+    record = (await seen(sessionmaker))[3]
+    assert record.detail.splitlines()[0].startswith("skipped report.xml.gz: ")
+    assert record.detail.splitlines()[1] == "after-fetch action failed: Marking message 3 read: NO"
+    async with session_scope(sessionmaker) as db:
+        config = await read_config(db)
+    assert config.mail_status == "error"
+
+
+async def test_a_folder_listed_twice_is_read_once(
+    service: Fetcher, sessionmaker, mailbox: FakeMailbox
+) -> None:
+    await configure(sessionmaker, imap_folders=["DMARC", "INBOX", "DMARC"])
+    mailbox.folders = {"DMARC": [mail(3, gzipped("rfc7489"), folder="DMARC")]}
+
+    run = await service.fetch("schedule")
+
+    assert [folder for folder, _, _ in mailbox.reads] == ["DMARC", "INBOX"]
+    assert (run.messages, run.reports_new, run.reports_duplicate) == (1, 1, 0)
+
+
+def test_headers_the_modern_policy_cannot_read_fall_back_to_the_legacy_one() -> None:
+    raw = (
+        b"Content-Type: application/octet-stream; " + POISON_HEADER[21:] + b"\r\nSubject: s\r\n\r\n"
+    )
+
+    headers = fetcher._headers(raw)
+
+    assert fetcher._header(headers, "Subject") == "s"
+
+
+def test_headers_neither_policy_reads_are_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Unparsable:
+        """A header parser that fails whatever the policy."""
+
+        def __init__(self, policy: Any) -> None:
+            """Accept the policy."""
+
+        def parsebytes(self, raw: bytes) -> None:
+            """Fail."""
+            raise ValueError("no")
+
+    monkeypatch.setattr(fetcher, "BytesHeaderParser", Unparsable)
+
+    assert fetcher._headers(b"Subject: s\r\n\r\n") is None
+    assert fetcher._header(None, "Subject") is None
+
+
 # --- What a tick does ------------------------------------------------------------------------
 
 
-async def test_a_tick_with_nothing_due_only_touches_the_heartbeat(
-    service: Fetcher, sessionmaker, hook: RecordingHook, tmp_path: Path
+async def test_a_tick_with_nothing_due_touches_the_heartbeat_and_evaluates_alerts_once(
+    service: Fetcher, sessionmaker, hook: RecordingHook, tmp_path: Path, clock: Clock
 ) -> None:
     await service.tick()
 
     assert (tmp_path / "heartbeat").exists()
     assert await rows(sessionmaker, FetchRun) == []
-    assert hook.calls == []
+    assert len(hook.calls) == 1
+
+    clock.now = NOW + fetcher.ALERT_INTERVAL - timedelta(seconds=1)
+    await service.tick()
+    assert len(hook.calls) == 1
+
+
+async def test_alerts_are_evaluated_every_interval_without_other_work(
+    service: Fetcher, hook: RecordingHook, clock: Clock
+) -> None:
+    for minutes in (0, 9, 10, 15, 20, 31):
+        clock.now = NOW + timedelta(minutes=minutes)
+        await service.tick()
+
+    # At 0 (the first tick), 10, 20 and 31 minutes: each at least ALERT_INTERVAL after the last.
+    assert len(hook.calls) == 4
 
 
 async def test_requests_are_taken_once_and_marked_done(
@@ -779,12 +995,13 @@ async def test_a_fetch_is_due_once_the_interval_has_passed(
     clock.now = NOW + timedelta(minutes=29, seconds=59)
     await service.tick()
     assert len(await rows(sessionmaker, FetchRun)) == 1
-    assert len(hook.calls) == 1
+    # No fetch, but the interval since the last evaluation has passed.
+    assert len(hook.calls) == 2
 
     clock.now = NOW + timedelta(minutes=30)
     await service.tick()
     assert len(await rows(sessionmaker, FetchRun)) == 2
-    assert len(hook.calls) == 2
+    assert len(hook.calls) == 3
 
 
 async def test_no_fetch_is_due_without_a_mailbox(service: Fetcher, sessionmaker) -> None:
@@ -876,6 +1093,96 @@ async def test_without_an_alert_hook_a_tick_that_worked_still_finishes(
     await service.tick()
 
     assert len(await rows(sessionmaker, FetchRun)) == 1
+
+
+async def test_a_request_whose_work_fails_stays_pending_for_the_next_tick(
+    service: Fetcher, sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await service.request("fetch")
+    await service.request("dns")
+    real = Fetcher.check_dns
+    failures = [RuntimeError("database is locked")]
+
+    async def check_dns_failing_once(self: Fetcher) -> list[DnsCheck]:
+        """Fail the first time, as a locked database would."""
+        if failures:
+            raise failures.pop()
+        return await real(self)
+
+    monkeypatch.setattr(Fetcher, "check_dns", check_dns_failing_once)
+
+    with pytest.raises(RuntimeError, match="database is locked"):
+        await service.tick()
+
+    requests = await rows(sessionmaker, FetchRequest, FetchRequest.id)
+    assert [(r.kind, r.done_at) for r in requests] == [("fetch", NOW), ("dns", None)]
+
+    await service.tick()
+
+    requests = await rows(sessionmaker, FetchRequest, FetchRequest.id)
+    assert [(r.kind, r.done_at) for r in requests] == [("fetch", NOW), ("dns", NOW)]
+    assert len(await rows(sessionmaker, FetchRun)) == 1
+
+
+async def test_a_request_that_arrives_during_its_work_is_kept_for_the_next_tick(
+    service: Fetcher, sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await service.request("fetch")
+    real = Fetcher.fetch
+
+    async def fetch_while_asked_again(self: Fetcher, trigger: str) -> FetchRun:
+        """Take another request mid-round, as the interface can."""
+        await self.request("fetch")
+        return await real(self, trigger)
+
+    monkeypatch.setattr(Fetcher, "fetch", fetch_while_asked_again)
+
+    await service.tick()
+
+    requests = await rows(sessionmaker, FetchRequest, FetchRequest.id)
+    assert [r.done_at for r in requests] == [NOW, None]
+
+
+async def test_an_ignored_domain_never_makes_dns_due_and_is_not_checked(
+    service: Fetcher, sessionmaker
+) -> None:
+    await set_lookups(sessionmaker, geoip=False, rdns=False)
+    await add(sessionmaker, Domain(name="example.com", ignored=True))
+
+    assert await service._dns_due() is False
+    assert await service.check_dns() == []
+
+    await add(sessionmaker, Domain(name="example.org"))
+    assert await service._dns_due() is True
+    checks = await service.check_dns()
+    assert [check.result["domain"] for check in checks] == ["example.org"]
+    assert await service._dns_due() is False
+
+
+async def test_the_heartbeat_is_touched_between_the_steps_of_long_work(
+    service: Fetcher, sessionmaker, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    beats: list[str] = []
+    monkeypatch.setattr(Fetcher, "_beat", lambda _self: beats.append("beat"))
+    await add(sessionmaker, Domain(name="example.com"), Domain(name="example.org"))
+
+    await set_lookups(sessionmaker, geoip=False, rdns=False)
+    await service.check_dns()
+    assert len(beats) == 2  # once per domain
+
+    beats.clear()
+    await set_lookups(sessionmaker, geoip=True, rdns=False)
+    await service.check_dns()
+    assert len(beats) == 3  # the geolocation refresh, then each domain
+
+    beats.clear()
+    await store(sessionmaker, settings.data_dir, "ses")
+    await service.enrich_pending()
+    assert len(beats) == 2  # before the lookups, and before storing them
+
+    beats.clear()
+    await service.evaluate_alerts()
+    assert len(beats) == 1
 
 
 # --- Looking up sources ----------------------------------------------------------------------
@@ -988,6 +1295,102 @@ async def test_the_databases_are_opened_once_and_released_on_close(
     await service.close()
 
 
+async def stale(
+    sessionmaker: async_sessionmaker[AsyncSession], ip: str, age: timedelta, **values: Any
+) -> None:
+    """Record ``ip`` as looked up ``age`` before :data:`NOW`, having found ``values``."""
+    await add(sessionmaker, IpInfo(ip=ip, looked_up_at=NOW - age, **values))
+
+
+async def test_an_empty_lookup_is_retried_after_a_week_and_every_one_after_three_months(
+    service: Fetcher, sessionmaker, settings: Settings, clock: Clock
+) -> None:
+    write_geo(service.geo_dir)
+    await store(sessionmaker, settings.data_dir, "rfc7489")  # 192.0.2.10 and 2001:db8::1
+    await store(sessionmaker, settings.data_dir, "ses")  # 198.51.100.25
+    await set_lookups(sessionmaker, geoip=True, rdns=True)
+    found = {"country": "NL", "asn": 64496, "as_org": "Example Networks", "ptr": "a.example"}
+    minute = timedelta(minutes=1)
+    await stale(sessionmaker, "192.0.2.10", fetcher.LOOKUP_RETRY - minute, ptr="a.example")
+    await stale(sessionmaker, "2001:db8::1", fetcher.LOOKUP_RETRY + minute, **found | {"ptr": None})
+    await stale(sessionmaker, "198.51.100.25", fetcher.LOOKUP_REFRESH - minute, **found)
+
+    # Only the address that has gone a week without a reverse name is due.
+    assert await service.enrich_pending() == 1
+    infos = {row.ip: row for row in await rows(sessionmaker, IpInfo)}
+    assert infos["2001:db8::1"].looked_up_at == NOW
+    assert infos["192.0.2.10"].looked_up_at == NOW - fetcher.LOOKUP_RETRY + minute
+
+    clock.now = NOW + 2 * minute
+    # Now the address without a country is a week old, and the complete one three months.
+    assert await service.enrich_pending() == 2
+    infos = {row.ip: row for row in await rows(sessionmaker, IpInfo)}
+    assert (infos["192.0.2.10"].country, infos["192.0.2.10"].looked_up_at) == ("NL", clock.now)
+    assert infos["198.51.100.25"].looked_up_at == clock.now
+    assert await service.enrich_pending() == 0
+
+
+async def test_new_addresses_are_looked_up_before_stale_ones(
+    service: Fetcher, sessionmaker, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fetcher, "ENRICH_BATCH", 1)
+    await store(sessionmaker, settings.data_dir, "rfc7489")
+    await set_lookups(sessionmaker, geoip=False, rdns=True)
+    await stale(sessionmaker, "192.0.2.10", fetcher.LOOKUP_REFRESH + timedelta(minutes=1))
+
+    assert await service.enrich_pending() == 1
+
+    infos = {row.ip: row.looked_up_at for row in await rows(sessionmaker, IpInfo)}
+    assert infos == {
+        "192.0.2.10": NOW - fetcher.LOOKUP_REFRESH - timedelta(minutes=1),
+        "2001:db8::1": NOW,
+    }
+
+
+async def test_a_missing_country_is_not_retried_without_the_databases(
+    service: Fetcher, sessionmaker, settings: Settings
+) -> None:
+    await store(sessionmaker, settings.data_dir, "rfc7489")
+    await set_lookups(sessionmaker, geoip=True, rdns=False)
+    for ip in ("192.0.2.10", "2001:db8::1"):
+        await stale(sessionmaker, ip, timedelta(days=30))
+
+    assert await service.enrich_pending() == 0
+
+    await service.close()
+    write_geo(service.geo_dir)
+    assert await service.enrich_pending() == 2
+    infos = {row.ip: row.country for row in await rows(sessionmaker, IpInfo)}
+    assert infos == {"192.0.2.10": "NL", "2001:db8::1": "PT"}
+
+
+async def test_a_lookup_turned_off_keeps_what_was_found_before(
+    service: Fetcher, sessionmaker, settings: Settings, clock: Clock
+) -> None:
+    await store(sessionmaker, settings.data_dir, "rfc7489", report_id="one")
+    old = {"country": "DE", "asn": 1, "as_org": "Old", "ptr": "old.example", "ptr_confirmed": True}
+    await stale(sessionmaker, "192.0.2.10", fetcher.LOOKUP_REFRESH + timedelta(minutes=1), **old)
+    await stale(sessionmaker, "2001:db8::1", timedelta(0), **old)
+    await set_lookups(sessionmaker, geoip=False, rdns=True)
+    assert isinstance(service.ptr_resolver, FakePtr)
+    service.ptr_resolver.names = {"192.0.2.10": ["new.example."]}
+
+    assert await service.enrich_pending() == 1
+
+    info = (await rows(sessionmaker, IpInfo, IpInfo.ip))[0]
+    assert (info.ip, info.country, info.asn, info.as_org) == ("192.0.2.10", "DE", 1, "Old")
+    assert (info.ptr, info.ptr_confirmed, info.looked_up_at) == ("new.example", False, NOW)
+
+    await set_lookups(sessionmaker, geoip=True, rdns=False)
+    write_geo(service.geo_dir)
+    clock.now = NOW + fetcher.LOOKUP_REFRESH + timedelta(minutes=1)
+    assert await service.enrich_pending() == 2
+
+    info = (await rows(sessionmaker, IpInfo, IpInfo.ip))[0]
+    assert (info.country, info.asn, info.as_org) == ("NL", 64496, "Example Networks")
+    assert (info.ptr, info.ptr_confirmed) == ("new.example", False)
+
+
 # --- DNS checks ------------------------------------------------------------------------------
 
 
@@ -1082,6 +1485,59 @@ async def test_a_failing_lookup_is_kept_as_a_finding(service: Fetcher, sessionma
     (check,) = await service.check_dns()
 
     assert "dmarc" in check.result["failed_checks"]
+
+
+async def test_a_failed_part_keeps_its_last_good_records_and_findings(
+    service: Fetcher, sessionmaker, clock: Clock
+) -> None:
+    await set_lookups(sessionmaker, geoip=False, rdns=False)
+    await add(sessionmaker, Domain(name="example.com"))
+    assert isinstance(service.dns_resolver, FakeDns)
+    dns = service.dns_resolver
+    dns.txt_records = {"_dmarc.example.com": ["v=DMARC1; p=none; rua=mailto:d@example.com"]}
+    (first,) = await service.check_dns()
+    dmarc_findings = [f for f in first.result["findings"] if f["check"] == "dmarc"]
+    assert "dmarc_policy_none" in [f["code"] for f in dmarc_findings]
+
+    clock.now = NOW + timedelta(days=1)
+    dns.failing = {"_dmarc.example.com"}
+    (second,) = await service.check_dns()
+
+    assert second.result["failed_checks"] == ["dmarc"]
+    assert second.result["dmarc_record"] == "v=DMARC1; p=none; rua=mailto:d@example.com"
+    assert second.result["carried"] == {"dmarc": NOW.isoformat()}
+    carried = [f for f in second.result["findings"] if f["code"] != "dns_lookup_failed"]
+    assert [f for f in carried if f["check"] == "dmarc"] == dmarc_findings
+    assert [f["code"] for f in second.result["findings"]].count("dns_lookup_failed") == 1
+    assert second.changes == []
+
+    # A second outage carries the same records, still dated from the check that read them.
+    clock.now = NOW + timedelta(days=2)
+    (third,) = await service.check_dns()
+    assert third.result["carried"] == {"dmarc": NOW.isoformat()}
+    assert third.result["findings"] == second.result["findings"]
+
+
+async def test_a_change_made_during_an_outage_is_reported_once_it_ends(
+    service: Fetcher, sessionmaker, clock: Clock
+) -> None:
+    await set_lookups(sessionmaker, geoip=False, rdns=False)
+    await add(sessionmaker, Domain(name="example.com"))
+    assert isinstance(service.dns_resolver, FakeDns)
+    dns = service.dns_resolver
+    dns.txt_records = {"_dmarc.example.com": ["v=DMARC1; p=reject"]}
+    await service.check_dns()
+    clock.now = NOW + timedelta(days=1)
+    dns.failing = {"_dmarc.example.com"}
+    await service.check_dns()
+
+    clock.now = NOW + timedelta(days=2)
+    dns.failing = set()
+    dns.txt_records = {"_dmarc.example.com": ["v=DMARC1; p=none"]}
+    (after,) = await service.check_dns()
+
+    assert [change["code"] for change in after.changes] == ["dmarc_policy_weakened"]
+    assert after.result["carried"] == {}
 
 
 async def test_a_dns_round_refreshes_the_geolocation_databases(
@@ -1429,6 +1885,85 @@ async def test_a_tick_longer_than_the_interval_is_followed_at_once(
         await fetcher.run_forever(settings)
 
     assert delays == [0.0]
+
+
+async def test_run_once_refreshes_the_geolocation_databases_before_looking_up(
+    wiring: Wiring, settings: Settings, sessionmaker, tmp_path: Path, monkeypatch
+) -> None:
+    await store(sessionmaker, settings.data_dir, "rfc7489")
+    await set_lookups(sessionmaker, geoip=True, rdns=False)
+    order: list[str] = []
+    real_refresh = Fetcher.refresh_geo
+
+    async def refresh(self: Fetcher) -> None:
+        """Install the databases, as this month's download would."""
+        order.append("refresh")
+        write_geo(self.geo_dir)
+        await real_refresh(self)
+
+    monkeypatch.setattr(Fetcher, "refresh_geo", refresh)
+
+    assert await fetcher.run_once(settings) == 0
+
+    assert order == ["refresh"]
+    infos = {row.ip: row.country for row in await rows(sessionmaker, IpInfo)}
+    assert infos == {"192.0.2.10": "NL", "2001:db8::1": "PT"}
+
+
+async def test_rounds_left_running_are_marked_failed_when_the_service_starts(
+    wiring: Wiring,
+    settings: Settings,
+    sessionmaker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await add(
+        sessionmaker,
+        FetchRun(trigger="schedule", started_at=NOW - timedelta(hours=1)),
+        FetchRun(trigger="request", started_at=NOW - timedelta(hours=2), status="ok"),
+    )
+
+    async def wait(url: str, location: Path, *, timeout: float) -> None:
+        """The schema is current."""
+
+    async def tick(self: Fetcher) -> None:
+        """Stop at once."""
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(fetcher, "wait_for_current_schema", wait)
+    monkeypatch.setattr(Fetcher, "tick", tick)
+
+    with (
+        caplog.at_level(logging.WARNING, logger="dmarc_dashboard.fetcher"),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await fetcher.run_forever(settings)
+
+    runs = await rows(sessionmaker, FetchRun, FetchRun.started_at)
+    assert [(r.status, r.error, r.finished_at) for r in runs] == [
+        ("ok", None, None),
+        ("failed", fetcher.INTERRUPTED, NOW),
+    ]
+    assert "marked 1 interrupted fetch rounds failed" in caplog.text
+
+
+async def test_the_service_refuses_to_start_without_its_migrations(
+    wiring: Wiring, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dmarc_dashboard.cli import SchemaNotCurrent
+
+    waited: list[str] = []
+
+    async def wait(url: str, location: Path, *, timeout: float) -> None:
+        """Record the wait, which should not happen."""
+        waited.append(url)
+
+    monkeypatch.setattr(fetcher, "wait_for_current_schema", wait)
+    missing = settings.model_copy(update={"alembic_dir": tmp_path / "nowhere"})
+
+    with pytest.raises(SchemaNotCurrent, match="set ALEMBIC_DIR"):
+        await fetcher.run_forever(missing)
+    assert waited == []
 
 
 def test_the_default_alert_hook_is_the_alerts_evaluation(monkeypatch: pytest.MonkeyPatch) -> None:

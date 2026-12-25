@@ -28,17 +28,26 @@ from dmarc_dashboard.ingest.types import (
 
 _BOM = b"\xef\xbb\xbf"
 
+#: The most records a report may hold. A receiver sends one record per source address and
+#: verdict for one day, so even a busy domain's reports hold a few hundred; a report past this is
+#: refused rather than stored.
+MAX_RECORDS = 20_000
+
 
 def parse_report(xml: bytes) -> Report:
     """Parse one aggregate report.
 
     :param xml: the report's XML, decompressed.
     :raises ReportError: when the document is not well-formed XML, uses entities or external
-        references, is not an aggregate report, or holds a value that cannot be read.
+        references, is not an aggregate report, holds more than :data:`MAX_RECORDS` records, or
+        holds a value that cannot be read.
     """
     root = _parse_xml(xml)
     if _local(root.tag) != "feedback":
         raise ReportError(f"not a DMARC aggregate report: root element is <{_local(root.tag)}>")
+    records = list(_children(root, "record"))
+    if len(records) > MAX_RECORDS:
+        raise ReportError(f"holds {len(records)} records, more than the {MAX_RECORDS} accepted")
 
     metadata = _required_child(root, "report_metadata")
     date_range = _required_child(metadata, "date_range")
@@ -54,7 +63,7 @@ def parse_report(xml: bytes) -> Report:
         begin=begin,
         end=end,
         policy=_policy(_required_child(root, "policy_published")),
-        records=tuple(_record(element) for element in _children(root, "record")),
+        records=tuple(_record(element) for element in records),
         version=_text(root, "version"),
         extra_contact_info=_text(metadata, "extra_contact_info"),
         errors=tuple(

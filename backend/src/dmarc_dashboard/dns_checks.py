@@ -3,7 +3,8 @@
 Each check reads DNS through a :class:`Resolver` and returns the records it found together with
 :class:`Finding` objects: plain-English observations a domain owner can act on. Nothing here
 touches the database; the caller stores a :class:`DomainCheck` (it round-trips through
-:meth:`DomainCheck.to_dict`) and compares consecutive ones with :func:`diff_checks`.
+:meth:`DomainCheck.to_dict`), fills in the parts whose lookups failed from the one before with
+:func:`carry_forward`, and compares consecutive ones with :func:`diff_checks`.
 
 A failed lookup (a server failure or a timeout) raises :class:`DnsLookupError` instead of being
 read as an empty answer, so a transient outage is never reported as a missing record.
@@ -118,27 +119,35 @@ class Finding:
     """One observation about a domain's records.
 
     ``code`` is a stable slug the interface and the stored history key on; ``message`` is one
-    sentence for the domain owner, naming the concrete value involved.
+    sentence for the domain owner, naming the concrete value involved. ``check`` is the part of
+    :func:`check_domain` that found it (``dmarc``, ``spf``, ``dkim``, ``mail``), set there and
+    kept with the stored check; it is left out of the dict while unset.
     """
 
     code: str
     severity: Severity
     message: str
     detail: dict[str, Any] | None = None
+    check: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """The finding as a JSON-ready dict."""
-        return {
+        data = {
             "code": self.code,
             "severity": self.severity,
             "message": self.message,
             "detail": self.detail,
         }
+        if self.check is not None:
+            data["check"] = self.check
+        return data
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Finding:
         """The finding :meth:`to_dict` produced."""
-        return cls(data["code"], data["severity"], data["message"], data.get("detail"))
+        return cls(
+            data["code"], data["severity"], data["message"], data.get("detail"), data.get("check")
+        )
 
 
 def sort_findings(findings: Iterable[Finding]) -> list[Finding]:
@@ -961,8 +970,10 @@ class DomainCheck:
     """Everything one run of :func:`check_domain` found, storable as JSON.
 
     ``failed_checks`` names the checks (``dmarc``, ``spf``, ``dkim``, ``mail``) whose lookups
-    failed; their record fields are empty for that reason, not because nothing is published,
-    and :func:`diff_checks` does not compare them.
+    failed. Their record fields are empty for that reason, not because nothing is published,
+    unless :func:`carry_forward` filled them in from an earlier check: ``carried`` maps each
+    check it filled in to when that earlier check ran (ISO 8601), so the records and findings
+    shown for it are from then.
     """
 
     domain: str
@@ -976,6 +987,7 @@ class DomainCheck:
     tls_rpt: str | None = None
     findings: list[Finding] = field(default_factory=list)
     failed_checks: list[str] = field(default_factory=list)
+    carried: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """The check as a JSON-ready dict."""
@@ -991,6 +1003,7 @@ class DomainCheck:
             "tls_rpt": self.tls_rpt,
             "findings": [finding.to_dict() for finding in self.findings],
             "failed_checks": list(self.failed_checks),
+            "carried": dict(self.carried),
         }
 
     @classmethod
@@ -1008,6 +1021,7 @@ class DomainCheck:
             tls_rpt=data.get("tls_rpt"),
             findings=[Finding.from_dict(f) for f in data.get("findings") or []],
             failed_checks=list(data.get("failed_checks") or []),
+            carried=dict(data.get("carried") or {}),
         )
 
 
@@ -1040,11 +1054,12 @@ async def check_domain(domain: str, selectors: Iterable[str], resolver: Resolver
     result = DomainCheck(domain)
     findings: list[Finding] = []
     for name, outcome in (("dmarc", dmarc), ("spf", spf), ("dkim", dkim), ("mail", mail)):
+        found = [outcome] if isinstance(outcome, Finding) else outcome.findings
         if isinstance(outcome, Finding):
             result.failed_checks.append(name)
-            findings.append(outcome)
-        else:
-            findings += outcome.findings
+        for finding in found:
+            finding.check = name
+        findings += found
     if isinstance(dmarc, DmarcResult):
         result.dmarc_record = dmarc.record
         result.dmarc_inherited_from = dmarc.inherited_from
@@ -1059,6 +1074,66 @@ async def check_domain(domain: str, selectors: Iterable[str], resolver: Resolver
         result.tls_rpt = mail.tls_rpt
     result.findings = sort_findings(findings)
     return result
+
+
+#: The record fields each part of :func:`check_domain` fills in.
+_PART_FIELDS = {
+    "dmarc": ("dmarc_record", "dmarc_inherited_from"),
+    "spf": ("spf_record", "spf_lookups"),
+    "dkim": ("dkim",),
+    "mail": ("mx", "mta_sts", "tls_rpt"),
+}
+
+
+def _part_of(finding: Finding) -> str:
+    """The part of :func:`check_domain` a finding came from.
+
+    Findings stored before they carried their part are told by their code.
+    """
+    if finding.check is not None:
+        return finding.check
+    for part in ("dmarc", "spf", "dkim"):
+        if finding.code.startswith(f"{part}_"):
+            return part
+    return "mail"
+
+
+def _usable_parts(check: DomainCheck) -> set[str]:
+    """The parts whose records ``check`` holds: those that succeeded, or were carried forward."""
+    return {part for part in _PART_FIELDS if part not in check.failed_checks} | set(check.carried)
+
+
+def carry_forward(
+    current: DomainCheck, previous: DomainCheck | Mapping[str, Any] | None, previous_at: str
+) -> DomainCheck:
+    """Fill in each part ``current`` failed with that part's records and findings from before.
+
+    A lookup that fails for an outage says nothing about what is published, so the records and
+    findings of the last check in which the part succeeded still stand: ``previous``, which ran
+    at ``previous_at`` (ISO 8601), holds them either because the part succeeded then or because
+    it was carried into it in turn. The part stays in ``failed_checks``, with its
+    ``dns_lookup_failed`` finding, and ``carried`` says when its records are from. A part with
+    nothing to carry is left empty.
+    """
+    if previous is None:
+        return current
+    if not isinstance(previous, DomainCheck):
+        previous = DomainCheck.from_dict(previous)
+    usable = _usable_parts(previous)
+    findings = list(current.findings)
+    for part in current.failed_checks:
+        if part not in usable:
+            continue
+        for name in _PART_FIELDS[part]:
+            setattr(current, name, getattr(previous, name))
+        findings += [
+            finding
+            for finding in previous.findings
+            if finding.code != "dns_lookup_failed" and _part_of(finding) == part
+        ]
+        current.carried[part] = previous.carried.get(part, previous_at)
+    current.findings = sort_findings(findings)
+    return current
 
 
 def _effective_policy(record: str | None) -> str:
@@ -1082,14 +1157,16 @@ def diff_checks(
     """The findings about records that changed between two checks of the same domain.
 
     Changes are informational, except a DMARC policy that got weaker (a removed or invalid
-    record counts as none), which is a problem. A check that failed in either run is not
-    compared.
+    record counts as none), which is a problem. A part that failed in ``current`` is not
+    compared. One that failed in ``previous`` is compared with the records
+    :func:`carry_forward` kept for it there, which are those of the last check in which it
+    succeeded, so a change made during an outage is still reported once the lookups work again.
     """
     if previous is None:
         return []
     if not isinstance(previous, DomainCheck):
         previous = DomainCheck.from_dict(previous)
-    skipped = set(previous.failed_checks) | set(current.failed_checks)
+    skipped = set(current.failed_checks) | (set(_PART_FIELDS) - _usable_parts(previous))
     findings: list[Finding] = []
     old, new = previous.dmarc_record, current.dmarc_record
     if "dmarc" not in skipped and old != new:

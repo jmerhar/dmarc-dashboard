@@ -20,9 +20,10 @@ class Settings(AppSettings):
 
     login_attempts_per_minute: int = 10
 
-    #: The migrations' script directory, relative to the working directory: the fetcher and the
-    #: maintenance commands check the database is at its head before they touch it.
-    alembic_dir: Path = Path("alembic")
+    #: The migrations' script directory, where the image keeps it (``ALEMBIC_DIR`` elsewhere): the
+    #: fetcher and the maintenance commands check the database is at its head before they touch
+    #: it.
+    alembic_dir: Path = Path("/app/alembic")
 
 
 @lru_cache

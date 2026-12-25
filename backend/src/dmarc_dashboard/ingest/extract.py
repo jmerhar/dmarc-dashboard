@@ -24,8 +24,9 @@ from dmarc_dashboard.ingest.types import ReportError, ReportFile
 
 logger = logging.getLogger(__name__)
 
-#: The most a single report may decompress to.
-MAX_XML_SIZE = 50 * 1024 * 1024
+#: The most a single report may decompress to. Aggregate reports are a few kilobytes, and one
+#: holding :data:`~dmarc_dashboard.ingest.parse.MAX_RECORDS` records is about 10 MB.
+MAX_XML_SIZE = 10 * 1024 * 1024
 #: The most entries a zipped report may hold; a real one holds one.
 MAX_ZIP_MEMBERS = 10
 #: The most an archive of reports given to :func:`report_files_in_path` may hold, in entries and
@@ -110,32 +111,70 @@ def report_files_in_message(
     nested in others. A part is a candidate when its content type is one reports are sent under
     or its file name ends like a report file's; candidates that do not open as reports are
     skipped, since a message may carry other attachments alongside a report, and handed to
-    ``on_error`` (logged when there is none).
+    ``on_error`` (logged when there is none). So is a part whose headers or body the email
+    package cannot read, named by its position in the message (``part 2``), and the whole
+    message (``message``) when it cannot be taken apart at all.
+
+    The message is read by the modern email policy, and again by the legacy one when that
+    fails or trips over a part: the modern policy parses structured headers and raises on a
+    malformed MIME parameter such as ``filename*="'``, while the legacy one keeps headers as
+    text, so the report beside such a header can still be read.
 
     :param raw: the message as fetched.
     :param on_error: told the name of each candidate that did not open, and why.
     :param max_size: the most each report may decompress to.
     :returns: the reports that opened, in the order they appear; empty when there are none.
     """
-    message = email.message_from_bytes(raw, policy=email.policy.default)
-    found = []
-    candidates = 0
-    for part in message.walk():
-        if part.is_multipart() or not _is_candidate(part):
+    report_error = on_error or _log_skipped_part
+    found: list[ReportFile] = []
+    skipped: list[tuple[str, ReportError]] = []
+    for policy in (email.policy.default, email.policy.compat32):
+        try:
+            message = email.message_from_bytes(raw, policy=policy)
+        except Exception as error:  # the email package could not take the message apart
+            # What the modern policy read, if it read anything, stands.
+            if not (found or skipped):
+                skipped = [("message", ReportError(f"unreadable message: {_describe(error)}"))]
             continue
-        candidates += 1
-        filename = part.get_filename() or f"attachment-{candidates}{_suffix_for(part)}"
-        payload = part.get_payload(decode=True)
+        found, skipped, unreadable = _files_in_message(message, max_size)
+        if not unreadable:
+            break
+    for name, error in skipped:
+        report_error(name, error)
+    return found
+
+
+def _files_in_message(
+    message: Message, max_size: int
+) -> tuple[list[ReportFile], list[tuple[str, ReportError]], bool]:
+    """The reports in ``message``, the candidates skipped and why, and if a part was unreadable.
+
+    A part is unreadable when the email package raises reading its headers or body.
+    """
+    found = []
+    skipped = []
+    unreadable = False
+    candidates = 0
+    for index, part in enumerate(message.walk(), start=1):
+        if part.is_multipart():
+            continue
+        try:
+            if not _is_candidate(part):
+                continue
+            candidates += 1
+            filename = part.get_filename() or f"attachment-{candidates}{_suffix_for(part)}"
+            payload = part.get_payload(decode=True)
+        except Exception as error:  # a malformed header or body the email package trips over
+            skipped.append((f"part {index}", ReportError(f"unreadable part: {_describe(error)}")))
+            unreadable = True
+            continue
         try:
             if not payload:
                 raise ReportError("empty")
             found.append(open_report(filename, payload, max_size=max_size))
         except ReportError as error:
-            if on_error is None:
-                logger.info("Skipped %s: %s", filename, error)
-            else:
-                on_error(filename, error)
-    return found
+            skipped.append((filename, error))
+    return found, skipped, unreadable
 
 
 def report_files_in_path(
@@ -317,6 +356,16 @@ def _has_report_suffix(name: str) -> bool:
 def _is_hidden(path: PurePosixPath | Path) -> bool:
     """Whether any component of a relative path is hidden (``.name``) or macOS's ``__MACOSX``."""
     return any(part.startswith(".") or part == "__MACOSX" for part in path.parts)
+
+
+def _describe(error: Exception) -> str:
+    """An exception as ``Type: message``, for a reason shown to a person."""
+    return f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
+
+
+def _log_skipped_part(name: str, error: ReportError) -> None:
+    """The default ``on_error`` for a message: mail carries other attachments, so only info."""
+    logger.info("Skipped %s: %s", name, error)
 
 
 def _log_error(name: str, error: ReportError) -> None:

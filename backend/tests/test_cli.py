@@ -212,6 +212,39 @@ def test_commands_refuse_a_database_that_was_never_migrated(
     assert not Path(settings.resolved_database_url.removeprefix("sqlite+aiosqlite:///")).exists()
 
 
+@pytest.mark.parametrize(
+    "argv", [["import", "report.xml"], ["reparse"], ["fetch"], ["dns-check"], ["fetcher"]]
+)
+def test_commands_without_the_migrations_say_where_they_looked(
+    logging_configured: list,
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
+    nowhere = tmp_path / "nowhere"
+    monkeypatch.setattr(
+        cli, "get_settings", lambda: settings.model_copy(update={"alembic_dir": nowhere})
+    )
+
+    assert cli.main(argv) == 1
+
+    assert capsys.readouterr().err == (
+        f"dmarc-dashboard: there are no migrations at {nowhere} to check the database against; "
+        "set ALEMBIC_DIR to the application's alembic directory\n"
+    )
+
+
+def test_the_migrations_are_found_where_the_image_keeps_them(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("ALEMBIC_DIR", raising=False)
+    assert Settings(data_dir=tmp_path).alembic_dir == Path("/app/alembic")
+    monkeypatch.setenv("ALEMBIC_DIR", str(tmp_path))
+    assert Settings(data_dir=tmp_path).alembic_dir == tmp_path
+
+
 def test_commands_refuse_a_database_built_without_the_migrations(
     logging_configured: list, built: None, capsys: pytest.CaptureFixture[str]
 ) -> None:

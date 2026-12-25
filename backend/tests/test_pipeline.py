@@ -10,6 +10,7 @@ import pytest
 from jigkit.db import create_engine, create_sessionmaker
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from dmarc_dashboard.ingest import pipeline
 from dmarc_dashboard.ingest.extract import open_report
 from dmarc_dashboard.ingest.pipeline import Tally, ingest_all
 from dmarc_dashboard.ingest.types import ReportFile
@@ -50,3 +51,19 @@ async def test_a_tally_carries_over_batches(sessionmaker, data_dir: Path) -> Non
     await ingest_all(sessionmaker, data_dir, [fixture("rfc7489")], "import:", tally)
     await ingest_all(sessionmaker, data_dir, [fixture("microsoft")], "import:", tally)
     assert tally.new == 2
+
+
+async def test_anything_the_parser_raises_counts_the_file_as_not_a_report(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def parse(xml: bytes):
+        """Fail as a parser bug triggered by a stranger's content would."""
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(pipeline, "parse_report", parse)
+
+    tally = await ingest_all(sessionmaker, data_dir, [fixture("ses")], "import:")
+
+    assert tally.failed == [
+        ("ses.xml.gz", "could not be parsed: RecursionError: maximum recursion depth exceeded")
+    ]

@@ -210,6 +210,111 @@ def test_the_size_cap_applies_to_attachments() -> None:
     assert report_files_in_message(msg.as_bytes(), max_size=1000) == []
 
 
+#: The header of a message whose own Content-Type the modern policy cannot parse at all.
+UNPARSABLE_TYPE = 'application/octet-stream; filename*(") x"\'0;1*'
+#: A Content-Disposition the modern policy parses lazily, raising when its file name is read.
+POISON_DISPOSITION = "attachment; filename*=\"'"
+
+
+def raw_message(content_type: str, disposition: str, payload: bytes) -> bytes:
+    """A one-part message with these headers and a base64 payload, built by hand."""
+    import base64
+
+    return (
+        (
+            f"From: a@example.net\r\nSubject: s\r\nMIME-Version: 1.0\r\n"
+            f"Content-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\n"
+            f"Content-Type: {content_type}\r\nContent-Disposition: {disposition}\r\n"
+            f"Content-Transfer-Encoding: base64\r\n\r\n"
+        ).encode()
+        + base64.encodebytes(payload)
+        + b"--B--\r\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("content_type", "disposition"),
+    [
+        ("application/gzip", POISON_DISPOSITION),
+        (UNPARSABLE_TYPE, "attachment"),
+    ],
+)
+def test_a_report_beside_a_header_the_modern_policy_trips_over_is_still_read(
+    content_type: str, disposition: str
+) -> None:
+    errors = Errors()
+
+    (found,) = report_files_in_message(
+        raw_message(content_type, disposition, gz(XML)), on_error=errors
+    )
+
+    assert found.xml == XML
+    assert errors.seen == []
+
+
+class Unreadable(Exception):
+    """What a stand-in email package raises."""
+
+
+def test_a_part_neither_policy_can_read_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    from email.message import Message
+
+    real = Message.get_payload
+
+    def broken(self, i=None, decode=False):
+        """Fail to decode, as a malformed body would."""
+        if decode:
+            raise Unreadable("bad body")
+        return real(self, i, decode)
+
+    monkeypatch.setattr(Message, "get_payload", broken)
+    errors = Errors()
+
+    assert (
+        report_files_in_message(raw_message("application/gzip", "x", gz(XML)), on_error=errors)
+        == []
+    )
+    assert errors.seen == [("part 2", "unreadable part: Unreadable: bad body")]
+
+
+def test_a_message_neither_policy_can_take_apart_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    def broken(raw: bytes, policy):
+        """Fail whatever the policy."""
+        raise Unreadable()
+
+    monkeypatch.setattr(extract.email, "message_from_bytes", broken)
+
+    with caplog.at_level(logging.INFO, logger=extract.__name__):
+        assert report_files_in_message(b"Subject: s\r\n\r\n") == []
+    assert "Skipped message: unreadable message: Unreadable" in caplog.text
+
+
+def test_what_the_modern_policy_read_stands_when_the_legacy_one_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import email as email_package
+
+    real = email_package.message_from_bytes
+
+    def legacy_fails(raw: bytes, policy):
+        """Parse by the modern policy only."""
+        if policy is email_package.policy.compat32:
+            raise Unreadable()
+        return real(raw, policy=policy)
+
+    monkeypatch.setattr(extract.email, "message_from_bytes", legacy_fails)
+    errors = Errors()
+
+    found = report_files_in_message(
+        raw_message("application/gzip", POISON_DISPOSITION, gz(XML)), on_error=errors
+    )
+
+    assert found == []
+    assert errors.seen == [("part 2", "unreadable part: IndexError: list index out of range")]
+
+
 # report_files_in_path
 
 

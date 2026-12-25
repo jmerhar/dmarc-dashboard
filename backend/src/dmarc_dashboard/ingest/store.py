@@ -4,6 +4,10 @@ The archive is ``reports/<domain>/<year>/`` under the data directory, one file p
 as it arrived, so the database can always be rebuilt from it (``reparse``). A report is the same
 report when its bytes are (sha256) or when its reporter and report id are, whichever matches
 first; a second copy is a duplicate and changes nothing.
+
+A report's records and their authentication results are inserted in batches of plain rows rather
+than as a graph of ORM objects, so even the largest report the parser accepts is stored in a
+fraction of a second and the database's write lock is held only that long.
 """
 
 from __future__ import annotations
@@ -12,21 +16,25 @@ import hashlib
 import os
 import re
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, insert, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import AuthResult, Domain, Record, Report
+from .types import AuthResult as ParsedAuthResult
 from .types import Record as ParsedRecord
 from .types import Report as ParsedReport
 from .types import ReportFile
 
 #: The archive's directory under the data directory.
 ARCHIVE = "reports"
+#: Rows sent to the database per INSERT statement.
+INSERT_BATCH = 1000
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9._@+-]+")
 
@@ -64,12 +72,15 @@ def archive_name(report: ParsedReport, data: bytes) -> str:
     return f"{org}!{domain}!{begin}!{end}{extension(data)}"
 
 
-def _write_new(directory: Path, name: str, data: bytes, digest: str) -> Path:
+def _write_new(directory: Path, name: str, data: bytes, digest: str) -> tuple[Path, bool]:
     """Write ``data`` under ``name`` in ``directory`` without replacing another report's file.
 
     Two different reports can share a name (one reporter, one domain, one period, two report
     ids); the second gets the start of its digest added. The file is written to a temporary name
     and linked into place, so a crash never leaves half a report under a real name.
+
+    :returns: the file's path, and whether this call created it: False when a file holding the
+        same bytes was already in place, which then belongs to whoever wrote it.
     """
     directory.mkdir(parents=True, exist_ok=True)
     suffix = extension(data)
@@ -85,9 +96,9 @@ def _write_new(directory: Path, name: str, data: bytes, digest: str) -> Path:
                 os.link(temporary, target)
             except FileExistsError:
                 if target.read_bytes() == data:
-                    return target
+                    return target, False
                 continue
-            return target
+            return target, True
         raise FileExistsError(f"{directory / candidates[-1]} holds a different report")
     finally:
         os.unlink(temporary)
@@ -131,7 +142,8 @@ async def store_report(
 
     year = f"{report.begin.year:04d}"
     directory = data_dir / ARCHIVE / (_UNSAFE.sub("_", report.policy.domain) or "unknown") / year
-    path = _write_new(directory, archive_name(report, file.data), file.data, digest)
+    path, created = _write_new(directory, archive_name(report, file.data), file.data, digest)
+    relative = str(path.relative_to(data_dir))
 
     policy = report.policy
     try:
@@ -156,52 +168,80 @@ async def store_report(
                 fo=policy.fo,
                 testing=policy.testing,
                 discovery_method=policy.discovery_method,
-                file_path=str(path.relative_to(data_dir)),
+                file_path=relative,
                 sha256=digest,
                 source=source,
-                records=[_record(record) for record in report.records],
             )
             db.add(row)
             await db.flush()
+            await _insert_records(db, row.id, report.records)
     except IntegrityError:
         existing = await _existing(db, report, digest)
         if existing is None:
             raise
-        _forget(path, file.data)
+        if created and not await _referenced(db, relative):
+            path.unlink(missing_ok=True)
         return Stored("duplicate", policy.domain, existing)
     return Stored("new", policy.domain, row.id)
 
 
-def _forget(path: Path, data: bytes) -> None:
-    """Remove a file this process archived for a report another process stored first.
+async def _referenced(db: AsyncSession, file_path: str) -> bool:
+    """Whether a stored report's row names the archived file ``file_path``.
 
-    Only when it still holds these bytes: the winner may have written the same name.
+    A file this process created for a report another process stored first is removed unless
+    that other process's row adopted it, which it does when it found the same bytes in place.
     """
-    if path.exists() and path.read_bytes() == data:
-        path.unlink()
+    query = select(Report.id).where(Report.file_path == file_path).limit(1)
+    return (await db.execute(query)).scalar_one_or_none() is not None
 
 
-def _record(record: ParsedRecord) -> Record:
-    """The row for one parsed record and its authentication results."""
-    return Record(
-        source_ip=record.source_ip,
-        count=record.count,
-        disposition=record.disposition,
-        dkim=record.dkim,
-        spf=record.spf,
-        header_from=record.header_from,
-        envelope_from=record.envelope_from,
-        envelope_to=record.envelope_to,
-        reasons=[{"type": r.type, "comment": r.comment} for r in record.reasons],
-        auth_results=[
-            AuthResult(
-                kind=a.kind,
-                domain=a.domain,
-                result=a.result,
-                selector=a.selector,
-                scope=a.scope,
-                human_result=a.human_result,
-            )
-            for a in record.auth_results
-        ],
-    )
+async def _insert_records(
+    db: AsyncSession, report_id: int, records: Sequence[ParsedRecord]
+) -> None:
+    """Insert ``records`` and their authentication results for the report ``report_id``.
+
+    Batches of :data:`INSERT_BATCH` rows go in one statement each. The records' ids are given
+    rather than returned, since SQLite only returns the ids of a many-row insert in order one row
+    at a time: they continue from the highest id in the table, which no other writer can take
+    meanwhile because the report's row, already flushed, holds the database's write lock until
+    the transaction ends.
+    """
+    highest = (await db.execute(select(func.max(Record.id)))).scalar_one() or 0
+    record_rows = []
+    auth_rows = []
+    for record_id, record in enumerate(records, start=highest + 1):
+        record_rows.append(_record_row(record_id, report_id, record))
+        auth_rows.extend(_auth_row(record_id, auth) for auth in record.auth_results)
+    for table, rows in ((Record.__table__, record_rows), (AuthResult.__table__, auth_rows)):
+        for start in range(0, len(rows), INSERT_BATCH):
+            await db.execute(insert(table), rows[start : start + INSERT_BATCH])
+
+
+def _record_row(record_id: int, report_id: int, record: ParsedRecord) -> dict[str, Any]:
+    """The column values of one parsed record's row."""
+    return {
+        "id": record_id,
+        "report_id": report_id,
+        "source_ip": record.source_ip,
+        "count": record.count,
+        "disposition": record.disposition,
+        "dkim": record.dkim,
+        "spf": record.spf,
+        "header_from": record.header_from,
+        "envelope_from": record.envelope_from,
+        "envelope_to": record.envelope_to,
+        "reasons": [{"type": r.type, "comment": r.comment} for r in record.reasons],
+    }
+
+
+def _auth_row(record_id: int, auth: ParsedAuthResult) -> dict[str, Any]:
+    """The column values of one authentication result's row."""
+    return {
+        "record_id": record_id,
+        "kind": auth.kind,
+        "domain": auth.domain,
+        "result": auth.result,
+        "selector": auth.selector,
+        "scope": auth.scope,
+        "human_result": auth.human_result,
+    }
