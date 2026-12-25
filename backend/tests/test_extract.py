@@ -210,6 +210,81 @@ def test_the_size_cap_applies_to_attachments() -> None:
     assert report_files_in_message(msg.as_bytes(), max_size=1000) == []
 
 
+def test_a_messages_reports_stop_at_their_total_size() -> None:
+    msg = message()
+    for name in ("one", "two", "three", "four"):
+        msg.add_attachment(gz(XML), "application", "gzip", filename=f"{name}.xml.gz")
+    errors = Errors()
+
+    found = report_files_in_message(
+        msg.as_bytes(), on_error=errors, max_size=len(XML) + 1, max_total=2 * len(XML) + 10
+    )
+
+    assert [file.filename for file in found] == ["one.xml.gz", "two.xml.gz"]
+    reason = f"not opened: the message's reports decompress to more than {2 * len(XML) + 10} bytes"
+    assert [name for name, _ in errors.seen] == ["three.xml.gz", "four.xml.gz"]
+    assert all(text.startswith(reason) for _, text in errors.seen)
+
+
+def test_a_report_past_its_own_cap_does_not_use_up_the_messages() -> None:
+    msg = message()
+    msg.add_attachment(gz(PADDED), "application", "gzip", filename="big.xml.gz")
+    msg.add_attachment(gz(XML), "application", "gzip", filename="small.xml.gz")
+    errors = Errors()
+
+    found = report_files_in_message(
+        msg.as_bytes(), on_error=errors, max_size=len(XML) + 1, max_total=10 * len(XML)
+    )
+
+    assert [file.filename for file in found] == ["small.xml.gz"]
+    assert errors.seen == [("big.xml.gz", f"larger than {len(XML) + 1} bytes decompressed")]
+
+
+def test_plain_xml_counts_toward_the_messages_total() -> None:
+    msg = message()
+    msg.add_attachment(XML, "text", "xml", filename="one.xml")
+    msg.add_attachment(XML, "text", "xml", filename="two.xml")
+    errors = Errors()
+
+    found = report_files_in_message(msg.as_bytes(), on_error=errors, max_total=len(XML) + 1)
+
+    assert [file.filename for file in found] == ["one.xml"]
+    assert [name for name, _ in errors.seen] == ["two.xml"]
+    assert "together" in errors.seen[0][1]
+
+
+def test_a_message_opens_at_most_its_number_of_candidates() -> None:
+    msg = message()
+    for index in range(4):
+        msg.add_attachment(gz(XML), "application", "gzip", filename=f"r{index}.xml.gz")
+    errors = Errors()
+
+    found = report_files_in_message(msg.as_bytes(), on_error=errors, max_candidates=2)
+
+    assert [file.filename for file in found] == ["r0.xml.gz", "r1.xml.gz"]
+    assert errors.seen == [
+        (
+            f"r{index}.xml.gz",
+            "not opened: the message has more than 2 attachments that may be reports",
+        )
+        for index in (2, 3)
+    ]
+
+
+def test_the_message_limits_hold_by_default() -> None:
+    assert extract.MAX_MESSAGE_XML_SIZE == 2 * extract.MAX_XML_SIZE
+    assert extract.MAX_MESSAGE_CANDIDATES == 50
+    msg = message()
+    for index in range(51):
+        msg.add_attachment(XML, "text", "xml", filename=f"r{index}.xml")
+    errors = Errors()
+
+    found = report_files_in_message(msg.as_bytes(), on_error=errors)
+
+    assert len(found) == 50
+    assert [name for name, _ in errors.seen] == ["r50.xml"]
+
+
 #: The header of a message whose own Content-Type the modern policy cannot parse at all.
 UNPARSABLE_TYPE = 'application/octet-stream; filename*(") x"\'0;1*'
 #: A Content-Disposition the modern policy parses lazily, raising when its file name is read.

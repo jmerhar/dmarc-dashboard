@@ -846,3 +846,26 @@ async def test_enrich_many_looks_each_address_up_once_within_the_limit() -> None
     assert result[ips[2]] == IpInfo(ips[2])
     assert peak == 3
     assert len([entry for entry in resolver.asked if entry[0] == "PTR"]) == len(ips)
+
+
+async def test_enrich_many_reports_each_address_as_it_finishes() -> None:
+    """The callback runs once per distinct address, as each one's lookups end, not at the end."""
+    finished: list[int] = []
+
+    class Slow(FakeResolver):
+        """Answers each PTR question after a delay that grows with the address."""
+
+        async def ptr(self, ip: str) -> list[str]:
+            """Wait, then answer."""
+            await asyncio.sleep(0.01 * int(ip.rsplit(".", 1)[1]))
+            return await super().ptr(ip)
+
+    resolver = Slow()
+    ips = [f"192.0.2.{number}" for number in range(1, 5)]
+    task = asyncio.create_task(
+        enrich_many([*ips, ips[0]], None, resolver, on_done=lambda: finished.append(1))
+    )
+    await asyncio.sleep(0.025)
+    assert 1 <= len(finished) < len(ips)
+    await task
+    assert len(finished) == len(ips)

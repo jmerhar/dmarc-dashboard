@@ -84,8 +84,8 @@ ENRICH_BATCH = 200
 LOOKUP_RETRY = timedelta(days=7)
 #: How long before every address is looked up again, since networks and names change hands.
 LOOKUP_REFRESH = timedelta(days=90)
-#: The file the container's health check reads: touched on every tick, and between the steps of
-#: long work.
+#: The file the container's health check reads: touched on every tick, between the steps of
+#: long work, and as each source address's lookups finish.
 HEARTBEAT = Path("/tmp/dmarc-dashboard-fetcher.heartbeat")
 #: How long the database may stay behind the code at startup before the service gives up.
 SCHEMA_WAIT_SECONDS = 600.0
@@ -265,6 +265,8 @@ class Fetcher:
         loop = asyncio.get_running_loop()
         #: Why the after-fetch action failed, once it has: it is not tried again this round.
         action_failed: list[str] = []
+        #: The messages with reports it was not tried on since, each noted in its record.
+        action_skipped: list[MessageKey] = []
 
         def on_loop[T](work: Coroutine[Any, Any, T]) -> T:
             """Run ``work`` on the event loop from the reading thread, and wait for it."""
@@ -282,6 +284,16 @@ class Fetcher:
                 logger.warning("after-fetch action failed: %s", problem)
                 on_loop(self._note(message.key, f"after-fetch action failed: {problem}"))
 
+        def skip(message: MailMessage) -> None:
+            """Note on a message that the action was not applied, so a person can apply it."""
+            action_skipped.append(message.key)
+            on_loop(
+                self._note(
+                    message.key,
+                    "after-fetch action skipped: it failed on an earlier message this round",
+                )
+            )
+
         def read() -> None:
             """Read every folder in this thread, handing each message to the loop."""
             with self.mailbox(imap).open() as session:
@@ -290,9 +302,11 @@ class Fetcher:
                         if (
                             on_loop(self._take(message, tally, run))
                             and action is not AfterFetch.LEAVE
-                            and not action_failed
                         ):
-                            act(session, message)
+                            if action_failed:
+                                skip(message)
+                            else:
+                                act(session, message)
 
         status, error, mail_status = "ok", None, "ok"
         try:
@@ -304,6 +318,12 @@ class Fetcher:
         except Exception as problem:
             logger.exception("fetch failed")
             status, error, mail_status = "failed", f"{type(problem).__name__}: {problem}", "error"
+        if action_skipped:
+            count = len(action_skipped)
+            action_failed.append(
+                f"It was skipped for {count} later message{'s' if count != 1 else ''} with "
+                "reports, each noted in its record, to be handled by hand."
+            )
         if action_failed:
             error = "\n".join(filter(None, [error, *action_failed]))
             status = "failed"
@@ -345,7 +365,9 @@ class Fetcher:
 
         A message the email package or the parser trips over is recorded as failed, with the
         reason, and passed over like any other, so one malformed message does not stop its
-        folder. Failing to store a report in the database or the archive is not the message's
+        folder; so is a report whose file the archive refuses for a reason of its own, such as
+        a name the file system cannot hold. Failing to store a report in the database, or an
+        archive that cannot be written at all (a full or read-only disk), is not the message's
         fault: it raises, ending the round before the cursor passes the message.
         """
         self._beat()
@@ -446,7 +468,9 @@ class Fetcher:
         if not ips:
             return 0
         resolver = self.ptr_resolver if config.rdns_enabled else None
-        found = await enrich.enrich_many(ips, geo, resolver)
+        # Beaten per address: a batch whose reverse lookups time out takes longer than the
+        # health check waits, one address at most a few lookups' timeouts.
+        found = await enrich.enrich_many(ips, geo, resolver, on_done=self._beat)
         self._beat()
         async with session_scope(self.sessionmaker, write=True) as db:
             for info in found.values():

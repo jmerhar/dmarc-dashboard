@@ -14,13 +14,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from dmarc_dashboard.ingest import store
-from dmarc_dashboard.ingest.store import archive_name, extension, store_report
+from dmarc_dashboard.ingest.store import archive_name, extension, safe_name, store_report
 from dmarc_dashboard.ingest.types import (
     AuthResult,
     PolicyOverride,
     PublishedPolicy,
     Record,
     Report,
+    ReportError,
     ReportFile,
 )
 from dmarc_dashboard.models import AuthResult as AuthResultRow
@@ -319,6 +320,83 @@ def test_the_extension_follows_the_bytes(data: bytes, suffix: str) -> None:
 def test_names_are_safe_on_any_file_system() -> None:
     report = a_report(org="Mail / Receiver: Inc.", domain="..")
     assert archive_name(report, b"<x/>") == "Mail_Receiver_Inc!unknown!1772323200!1772409599.xml"
+
+
+def test_a_short_name_is_kept_whole() -> None:
+    assert safe_name("receiver.example", 16) == "receiver.example"
+
+
+def test_a_long_name_keeps_its_start_and_a_digest_of_the_whole() -> None:
+    first = safe_name("a" * 300 + "-one", 64)
+    second = safe_name("a" * 300 + "-two", 64)
+
+    assert len(first) == len(second) == 64
+    assert first.startswith("a" * 53 + "~")
+    assert first != second
+
+
+async def test_a_long_reporter_and_domain_still_make_a_file_and_directory(
+    sessionmaker, data_dir: Path
+) -> None:
+    domain = ("d" * 63 + ".") * 3 + "d" * 61
+    report = a_report(org="Receiver " * 100, domain=domain)
+
+    stored = await keep(sessionmaker, data_dir, a_file(), report)
+    clash = await keep(sessionmaker, data_dir, a_file(b"<other/>"), replace(report, report_id="2"))
+
+    async with session_scope(sessionmaker) as db:
+        paths = [(await db.get(ReportRow, s.report_id)).file_path for s in (stored, clash)]
+    for path in paths:
+        directory, name = Path(path).parent.parent.name, Path(path).name
+        assert len(directory.encode()) <= store.MAX_DIRECTORY_NAME
+        assert len(name.encode()) <= 200
+        assert (data_dir / path).is_file()
+    assert directory.startswith("d" * 63 + ".")
+    assert Path(paths[0]).name.startswith("Receiver_Receiver_")
+    assert Path(paths[1]).name != Path(paths[0]).name
+
+
+async def test_a_file_the_file_system_refuses_fails_only_its_report(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args, **kwargs):
+        """Refuse the name, as a file system does for one too long."""
+        raise OSError(63, "File name too long")
+
+    monkeypatch.setattr(store, "_write_new", refuse)
+
+    with pytest.raises(ReportError, match="could not be archived: File name too long"):
+        await keep(sessionmaker, data_dir, a_file(), a_report())
+    assert await count(sessionmaker, ReportRow) == 0
+
+
+async def test_a_name_taken_by_two_other_reports_fails_only_this_one(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def taken(*args, **kwargs):
+        """Find both names taken by other reports, as :func:`store._write_new` reports it."""
+        raise FileExistsError("reports/x holds a different report")
+
+    monkeypatch.setattr(store, "_write_new", taken)
+
+    with pytest.raises(ReportError, match="could not be archived: reports/x holds a different"):
+        await keep(sessionmaker, data_dir, a_file(), a_report())
+
+
+@pytest.mark.parametrize("code", sorted(store._ENVIRONMENT_ERRORS))
+async def test_an_archive_that_cannot_be_written_at_all_raises(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    def fail(*args, **kwargs):
+        """Fail as a full, read-only or unreachable disk does."""
+        raise OSError(code, "the disk")
+
+    monkeypatch.setattr(store, "_write_new", fail)
+
+    with pytest.raises(OSError) as raised:
+        await keep(sessionmaker, data_dir, a_file(), a_report())
+    assert not isinstance(raised.value, ReportError)
+    assert raised.value.errno == code
 
 
 async def test_concurrent_copies_store_one_report(sessionmaker, data_dir: Path) -> None:

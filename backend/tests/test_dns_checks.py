@@ -812,7 +812,52 @@ def test_diff_reports_each_changed_record() -> None:
         ("dkim_selector_changed", "info"),
     ]
     assert findings[1].message == "The SPF record changed from 'v=spf1 mx -all' to nothing."
+    assert findings[2].message == (
+        "The key of DKIM selector s1 changed from an invalid RSA key to no record."
+    )
     assert findings[2].detail == {"selector": "s1", "previous": "v=DKIM1; p=AAAA", "current": None}
+
+
+@pytest.fixture(scope="module")
+def keys() -> dict[int, str]:
+    """RSA keys by size, two of 2048 bits."""
+    return {1024: rsa_key(1024), 2048: rsa_key(2048), 2049: rsa_key(2048)}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("p={k2048}", "p={k2049}", "was replaced with another: a 2048-bit RSA key."),
+        ("p={k1024}", "p={k2048}", "changed from a 1024-bit RSA key to a 2048-bit RSA key."),
+        ("p={k2048}", "v=DKIM1; p=", "changed from a 2048-bit RSA key to a revoked key."),
+        (None, "k=ed25519; p=AAAA", "changed from no record to an Ed25519 key."),
+        ("p={k2048}", "k=dsa; p=AAAA", "changed from a 2048-bit RSA key to a key of type k=dsa."),
+        ("v=DKIM1; k=rsa", "not a key", "was replaced with another: a record without a key."),
+    ],
+)
+def test_diff_names_how_a_dkim_key_changed_without_its_record(
+    keys: dict[int, str], old: str | None, new: str, message: str
+) -> None:
+    def fill(record: str | None) -> str | None:
+        """Put the keys into a record template."""
+        return None if record is None else record.format(**{f"k{b}": k for b, k in keys.items()})
+
+    previous, current = snapshot(dkim={"s1": fill(old)}), snapshot(dkim={"s1": fill(new)})
+
+    (finding,) = diff_checks(previous, current)
+
+    assert finding.message == f"The key of DKIM selector s1 {message}"
+    assert len(finding.message) < 100
+    assert finding.detail == {"selector": "s1", "previous": fill(old), "current": fill(new)}
+
+
+def test_a_long_key_type_is_cut_in_the_message() -> None:
+    previous = snapshot(dkim={"s1": "k=ed25519; p=AAAA"})
+    current = snapshot(dkim={"s1": "k=" + "x" * 500 + "; p=AAAA"})
+
+    (finding,) = diff_checks(previous, current)
+
+    assert finding.message.endswith(f"to a key of type k={'x' * 20}.")
 
 
 def test_diff_dmarc_added_is_informational() -> None:

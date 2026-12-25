@@ -34,6 +34,7 @@ from dmarc_dashboard import dns_checks, enrich, fetcher
 from dmarc_dashboard.appconfig import load_config, read_config
 from dmarc_dashboard.config import Settings
 from dmarc_dashboard.fetcher import Fetcher, heartbeat_is_fresh
+from dmarc_dashboard.ingest import store as store_module
 from dmarc_dashboard.ingest.extract import open_report
 from dmarc_dashboard.ingest.pipeline import ingest
 from dmarc_dashboard.mail.base import (
@@ -678,6 +679,48 @@ async def test_a_message_that_cannot_be_stored_stops_the_round_before_its_cursor
     assert set(await seen(sessionmaker)) == {3}
 
 
+async def test_a_report_with_a_very_long_reporter_name_is_archived_under_a_shorter_one(
+    service: Fetcher, sessionmaker, mailbox: FakeMailbox
+) -> None:
+    await configure(sessionmaker)
+    long = report_xml("rfc7489").replace(b"example.net</org_name>", b"x" * 400 + b"</org_name>")
+    mailbox.folders = {
+        "INBOX": [mail(3, ("long.xml.gz", gzip.compress(long))), mail(4, gzipped("ses"))]
+    }
+
+    run = await service.fetch("schedule")
+
+    assert (run.status, run.reports_new) == ("ok", 2)
+    assert await cursors(sessionmaker) == {"INBOX": (7, 4)}
+    names = [Path(report.file_path).name for report in await rows(sessionmaker, Report, Report.id)]
+    assert names[0].startswith("x" * 53 + "~")
+    assert all(len(name.encode()) <= 200 for name in names)
+
+
+async def test_a_report_that_cannot_be_archived_fails_only_its_message(
+    service: Fetcher, sessionmaker, mailbox: FakeMailbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await configure(sessionmaker)
+    real_write = store_module._write_new
+
+    def refuse_rfc7489(directory: Path, name: str, data: bytes, digest: str):
+        """Refuse one report's name, as a file system does for one too long."""
+        if name.startswith("example.net!"):
+            raise OSError(63, "File name too long")
+        return real_write(directory, name, data, digest)
+
+    monkeypatch.setattr(store_module, "_write_new", refuse_rfc7489)
+    mailbox.folders = {"INBOX": [mail(3, gzipped("rfc7489")), mail(4, gzipped("ses"))]}
+
+    run = await service.fetch("schedule")
+
+    assert (run.status, run.reports_new, run.failures) == ("ok", 1, 1)
+    assert await cursors(sessionmaker) == {"INBOX": (7, 4)}
+    records = await seen(sessionmaker)
+    assert (records[3].outcome, records[4].outcome) == ("failed", "imported")
+    assert records[3].detail == "rfc7489.xml.gz: could not be archived: File name too long"
+
+
 async def test_without_a_mailbox_the_round_is_recorded_as_not_configured(
     service: Fetcher, sessionmaker, mailbox: FakeMailbox
 ) -> None:
@@ -831,24 +874,30 @@ async def test_a_failing_after_fetch_action_is_tried_once_and_the_round_reads_on
             mail(3, gzipped("rfc7489")),
             mail(4, gzipped("ses")),
             mail(5, gzipped("rfc7489", report_id="other")),
+            mail(6),
         ]
     }
 
     run = await service.fetch("schedule")
 
     assert tried == [3]
-    assert (run.status, run.messages, run.reports_new) == ("failed", 3, 3)
-    assert run.error == (
+    assert (run.status, run.messages, run.reports_new) == ("failed", 4, 3)
+    assert run.error.splitlines() == [
         "The after-fetch action failed, so it was not applied to the rest of the round's "
-        "messages: Moving message 3 to 'Gone': [TRYCREATE] no such folder"
-    )
-    assert await cursors(sessionmaker) == {"INBOX": (7, 5)}
+        "messages: Moving message 3 to 'Gone': [TRYCREATE] no such folder",
+        "It was skipped for 2 later messages with reports, each noted in its record, to be "
+        "handled by hand.",
+    ]
+    assert await cursors(sessionmaker) == {"INBOX": (7, 6)}
     records = await seen(sessionmaker)
     assert records[3].outcome == "imported"
     assert records[3].detail == (
         "after-fetch action failed: Moving message 3 to 'Gone': [TRYCREATE] no such folder"
     )
-    assert records[4].detail is None
+    skipped = "after-fetch action skipped: it failed on an earlier message this round"
+    assert (records[4].detail, records[5].detail) == (skipped, skipped)
+    # Mail without reports is never acted on, so nothing was skipped for it.
+    assert records[6].detail is None
     async with session_scope(sessionmaker) as db:
         config = await read_config(db)
     assert (config.mail_status, config.mail_error) == ("error", run.error)
@@ -886,6 +935,26 @@ async def test_an_after_fetch_failure_is_noted_beside_other_details_and_errors(
     async with session_scope(sessionmaker) as db:
         config = await read_config(db)
     assert config.mail_status == "error"
+
+
+async def test_one_skipped_after_fetch_action_is_counted_in_the_singular(
+    service: Fetcher, sessionmaker, mailbox: FakeMailbox
+) -> None:
+    await configure(sessionmaker, after_fetch="read")
+
+    def refuse(key: MessageKey, action: AfterFetch, target: str | None) -> None:
+        """Refuse to mark the message read."""
+        raise MailError("NO")
+
+    mailbox.after_fetch = refuse  # type: ignore[method-assign]
+    mailbox.folders = {"INBOX": [mail(3, gzipped("rfc7489")), mail(4, gzipped("ses"))]}
+
+    run = await service.fetch("schedule")
+
+    assert run.error.splitlines()[1] == (
+        "It was skipped for 1 later message with reports, each noted in its record, to be "
+        "handled by hand."
+    )
 
 
 async def test_a_folder_listed_twice_is_read_once(
@@ -1177,8 +1246,11 @@ async def test_the_heartbeat_is_touched_between_the_steps_of_long_work(
 
     beats.clear()
     await store(sessionmaker, settings.data_dir, "ses")
-    await service.enrich_pending()
-    assert len(beats) == 2  # before the lookups, and before storing them
+    await store(sessionmaker, settings.data_dir, "rfc7489")
+    looked_up = await service.enrich_pending()
+    assert looked_up > 1
+    # Before the lookups, as each address's finish, and before storing them.
+    assert len(beats) == 2 + looked_up
 
     beats.clear()
     await service.evaluate_alerts()

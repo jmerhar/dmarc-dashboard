@@ -12,6 +12,7 @@ fraction of a second and the database's write lock is held only that long.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import re
@@ -29,12 +30,38 @@ from ..models import AuthResult, Domain, Record, Report
 from .types import AuthResult as ParsedAuthResult
 from .types import Record as ParsedRecord
 from .types import Report as ParsedReport
-from .types import ReportFile
+from .types import ReportError, ReportFile
 
 #: The archive's directory under the data directory.
 ARCHIVE = "reports"
 #: Rows sent to the database per INSERT statement.
 INSERT_BATCH = 1000
+
+#: The longest the reporter's name and the domain may each be in an archived file's name, and
+#: the domain in its directory's. With the two timestamps, the separators, the digest
+#: :func:`_write_new` may add and the extension, a file name stays under 200 bytes, well within
+#: the 255 that file systems allow.
+MAX_NAME_PART = 64
+MAX_DIRECTORY_NAME = 200
+#: The hex digits of a name's own digest added to a part that had to be shortened, so two long
+#: names that start alike still differ.
+_NAME_DIGEST = 10
+#: Why writing to the archive can fail for every report alike: the disk, its permissions or the
+#: process's limits, rather than anything about one report. These stop the round, so the message
+#: is read again once the problem is fixed; other failures are the report's alone.
+_ENVIRONMENT_ERRORS = frozenset(
+    {
+        errno.ENOSPC,
+        errno.EDQUOT,
+        errno.EROFS,
+        errno.EACCES,
+        errno.EPERM,
+        errno.EIO,
+        errno.EMFILE,
+        errno.ENFILE,
+        errno.ENOMEM,
+    }
+)
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9._@+-]+")
 
@@ -63,13 +90,56 @@ def extension(data: bytes) -> str:
     return ".xml"
 
 
+def safe_name(text: str, limit: int) -> str:
+    """``text`` as one component of a file name, in ASCII and at most ``limit`` bytes.
+
+    Characters outside a safe set become ``_`` and leading and trailing dots and underscores
+    are dropped, so the result is never hidden, ``.`` or ``..``; nothing left is ``unknown``.
+    A longer result keeps its start, which a person recognises, and ends in ``~`` and the start
+    of ``text``'s digest, so names that only differ past the cut stay apart.
+    """
+    name = _UNSAFE.sub("_", text).strip("._") or "unknown"
+    if len(name) <= limit:
+        return name
+    digest = hashlib.sha256(text.encode()).hexdigest()[:_NAME_DIGEST]
+    return f"{name[: limit - _NAME_DIGEST - 1]}~{digest}"
+
+
 def archive_name(report: ParsedReport, data: bytes) -> str:
-    """The conventional ``<org>!<domain>!<begin>!<end>`` name, safe on any file system."""
-    org = _UNSAFE.sub("_", report.org_name).strip("._") or "unknown"
-    domain = _UNSAFE.sub("_", report.policy.domain).strip("._") or "unknown"
+    """The conventional ``<org>!<domain>!<begin>!<end>`` name, safe on any file system.
+
+    The reporter's name and the domain are each cut to :data:`MAX_NAME_PART` bytes.
+    """
+    org = safe_name(report.org_name, MAX_NAME_PART)
+    domain = safe_name(report.policy.domain, MAX_NAME_PART)
     begin = int(report.begin.timestamp())
     end = int(report.end.timestamp())
     return f"{org}!{domain}!{begin}!{end}{extension(data)}"
+
+
+def archive_directory(data_dir: Path, report: ParsedReport) -> Path:
+    """Where ``report``'s file goes: ``reports/<domain>/<year>/`` under ``data_dir``."""
+    domain = safe_name(report.policy.domain, MAX_DIRECTORY_NAME)
+    return data_dir / ARCHIVE / domain / f"{report.begin.year:04d}"
+
+
+def _archive(
+    data_dir: Path, file: ReportFile, report: ParsedReport, digest: str
+) -> tuple[Path, bool]:
+    """Write ``file`` into the archive, as :func:`_write_new` does.
+
+    :raises ReportError: when this report's file cannot be written for a reason of its own,
+        such as a name the file system refuses.
+    :raises OSError: when the archive cannot be written at all (:data:`_ENVIRONMENT_ERRORS`).
+    """
+    try:
+        return _write_new(
+            archive_directory(data_dir, report), archive_name(report, file.data), file.data, digest
+        )
+    except OSError as error:
+        if error.errno in _ENVIRONMENT_ERRORS:
+            raise
+        raise ReportError(f"could not be archived: {error.strerror or error}") from error
 
 
 def _write_new(directory: Path, name: str, data: bytes, digest: str) -> tuple[Path, bool]:
@@ -134,15 +204,17 @@ async def store_report(
     write=True)``), and flushes but does not commit. If another process stores the same report
     between the check and the insert anyway, the unique constraints refuse the second and this
     returns a duplicate.
+
+    :raises ReportError: when the report's file cannot be archived for a reason of its own.
+    :raises OSError: when the archive cannot be written at all, and the database's errors: both
+        say nothing about the report, so the caller should stop rather than pass it over.
     """
     digest = sha256(file.data)
     existing = await _existing(db, report, digest)
     if existing is not None:
         return Stored("duplicate", report.policy.domain, existing)
 
-    year = f"{report.begin.year:04d}"
-    directory = data_dir / ARCHIVE / (_UNSAFE.sub("_", report.policy.domain) or "unknown") / year
-    path, created = _write_new(directory, archive_name(report, file.data), file.data, digest)
+    path, created = _archive(data_dir, file, report, digest)
     relative = str(path.relative_to(data_dir))
 
     policy = report.policy

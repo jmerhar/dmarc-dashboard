@@ -15,6 +15,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import selectinload
 
 from ...ingest.extract import open_report
+from ...ingest.store import ARCHIVE
 from ...ingest.types import ReportError
 from ...models import Domain, Record, Report
 from ..deps import DbDep, ServicesDep, get_user
@@ -223,12 +224,13 @@ async def read_report(report_id: int, db: DbDep) -> ReportOut:
 def _read_file(services: ServicesDep, report: Report) -> bytes:
     """The archived file's bytes; 404 when it has gone from the archive.
 
-    A path that leads outside the data directory, by ``..``, an absolute path or a symbolic
-    link, is treated as missing, so a bad row can never serve another file on the host.
+    A path that leads outside the archive (``reports/`` in the data directory), by ``..``, an
+    absolute path or a symbolic link, is treated as missing, so a bad row can never serve the
+    database, the key or another file on the host.
     """
-    root = services.settings.data_dir.resolve()
-    path = (root / report.file_path).resolve()
-    if not path.is_relative_to(root):
+    data_dir = services.settings.data_dir.resolve()
+    path = (data_dir / report.file_path).resolve()
+    if not path.is_relative_to(data_dir / ARCHIVE):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file_missing")
     try:
         return path.read_bytes()

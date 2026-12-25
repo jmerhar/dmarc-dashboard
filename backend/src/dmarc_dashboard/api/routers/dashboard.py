@@ -52,7 +52,7 @@ from .alerts import AlertCounts, AlertOut, alert_out, count_alerts
 
 router = APIRouter(tags=["dashboard"], dependencies=[Depends(get_user)])
 
-Days = Annotated[int, Query(ge=1, le=3660, description="Whole days back from now")]
+Days = Annotated[int, Query(ge=1, le=3660, description="Whole days, ending with today")]
 
 
 @dataclass(frozen=True)
@@ -142,9 +142,9 @@ async def _thresholds(db: AsyncSession) -> Thresholds:
 
 
 def _period(days: int) -> tuple[datetime, datetime]:
-    """From the start of the day ``days`` ago to now."""
+    """``days`` whole days ending with today: from midnight ``days - 1`` days ago to now."""
     now = utcnow()
-    start = (now - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+    start = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
     return start, now
 
 

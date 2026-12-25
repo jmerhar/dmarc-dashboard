@@ -11,7 +11,9 @@ from jigkit.db import session_scope
 from sqlalchemy import select
 
 from dmarc_dashboard.appconfig import load_config
+from dmarc_dashboard.config import Settings
 from dmarc_dashboard.models import FetchRequest, FetchRun, MailCursor, MailSeen
+from dmarc_dashboard.vault import KEY_FILE, VAULT
 
 pytestmark = pytest.mark.usefixtures("no_network")
 
@@ -48,6 +50,7 @@ async def test_a_new_installation(client: httpx.AsyncClient, user) -> None:
 
     assert body == {
         "configured": False,
+        "password_unreadable": False,
         "mail_status": None,
         "mail_error": None,
         "mail_checked_at": None,
@@ -66,6 +69,20 @@ async def test_a_configured_mailbox_keeps_its_password_in(client, user) -> None:
 
     assert response.json()["configured"] is True
     assert PASSWORD not in response.text
+
+
+async def test_a_password_saved_under_a_lost_key_is_said_to_be_unreadable(
+    client, user, settings: Settings
+) -> None:
+    assert (await client.put("/api/settings/mailbox", json=MAILBOX)).status_code == 200
+    VAULT.configure("a key that encrypted nothing here")
+    try:
+        body = (await client.get("/api/fetcher")).json()
+    finally:
+        VAULT.load(settings.data_dir / KEY_FILE)
+
+    assert (body["configured"], body["password_unreadable"]) == (False, True)
+    assert (await client.get("/api/fetcher")).json()["password_unreadable"] is False
 
 
 async def test_the_status_lists_runs_messages_folders_and_pending(client, user, app) -> None:

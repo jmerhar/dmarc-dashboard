@@ -27,7 +27,8 @@ mailbox on a schedule. Everything else is set up in the browser.
   subdomains.
 - **Checks DNS daily**: the DMARC record (and the authorisation record for reports sent to
   another domain), SPF (including its 10-lookup limit), the DKIM selectors seen in reports and
-  their key sizes, MX, MTA-STS and TLS-RPT, and notices when any of them change.
+  their key sizes, MX, MTA-STS and TLS-RPT, and notices when the DMARC or SPF record or a DKIM
+  key changes.
 - **Raises alerts** for problems in DNS, alignment failures, legitimate senders failing, spikes
   in failing mail, failing sources never seen before, receivers applying a policy other than the
   one you publish, reports that stop arriving and a mailbox that stops answering. Alerts are kept
@@ -38,8 +39,10 @@ mailbox on a schedule. Everything else is set up in the browser.
   domain appear, so a domain can be ignored from its page: its reports are still kept, but it
   leaves the overview, the DNS checks and the alerts until it is followed again.
 
-Source addresses are looked up offline in DB-IP's free databases, downloaded once a month, so no
-address is sent to a third-party service.
+Source addresses are located offline, in DB-IP's free databases downloaded once a month, so no
+address is sent to a geolocation service. Their reverse DNS names are looked up through the
+resolver the host uses, which asks the DNS servers of the network each address belongs to; turn
+reverse DNS off on the settings page to make no lookups about the addresses at all.
 
 ## Running it
 
@@ -103,13 +106,16 @@ entered again.
 ## Developing
 
 ```bash
-make lockfile   # once, after the template is copied: frontend/package-lock.json
 make install    # the backend's virtualenv and the frontend's packages
-make openapi    # once, then after changing the API: the schema and the interface's types
 make check      # lint, the API contract, both suites and their coverage gates
 make dev        # the stack with hot reload: the API on :8000, the interface on :5173
 make test-integration   # the IMAP source against a GreenMail container (needs Docker)
+make openapi    # after changing the API: re-export the schema and the interface's types
+make lockfile   # after changing frontend/package.json: regenerate its lockfile (needs Docker)
 ```
+
+The schema, the generated types and the lockfile are committed; `make check` fails while the
+schema or the types differ from what the code produces.
 
 `make help` lists the rest. Built on [jigkit](https://github.com/jmerhar/jigkit) for its
 foundations and [devtools](https://github.com/jmerhar/devtools) for its build tooling.

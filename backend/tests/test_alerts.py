@@ -503,3 +503,44 @@ def test_days_are_written_day_first_without_a_leading_zero() -> None:
     from dmarc_dashboard.alerts.engine import day_name
 
     assert day_name(datetime(2026, 12, 4, tzinfo=UTC)) == "4 Dec 2026"
+
+
+async def test_a_domain_ignored_after_its_conditions_were_gathered_is_not_alerted(
+    sessionmaker,
+) -> None:
+    sender = RecordingSender()
+    await add(
+        sessionmaker,
+        AppConfig(id=1, notify_url=URL),
+        Domain(name="example.com"),
+        Domain(name="example.net"),
+    )
+    await _evaluate(sessionmaker, sender, [condition("dns:example.com:dmarc_no_rua")])
+    async with session_scope(sessionmaker, write=True) as db:
+        alert = (await db.execute(select(Alert))).scalar_one()
+        alert.status, alert.resolved_at = "resolved", NOW
+        domain = (await db.execute(select(Domain).where(Domain.name == "example.com"))).scalar_one()
+        domain.ignored = True
+    sender.sent.clear()
+
+    # Gathered before the domain was ignored, reconciled after.
+    outcome = await _evaluate(
+        sessionmaker,
+        sender,
+        [
+            condition("dns:example.com:dmarc_no_rua"),
+            condition("dns:example.com:spf_missing"),
+            condition("dns:example.net:dmarc_no_rua", domain="example.net"),
+            condition("fetch:failing", domain=None),
+        ],
+    )
+
+    assert sorted(alert.key for alert in outcome.opened) == [
+        "dns:example.net:dmarc_no_rua",
+        "fetch:failing",
+    ]
+    assert outcome.reopened == []
+    stored = await alerts(sessionmaker)
+    assert stored["dns:example.com:dmarc_no_rua"].status == "resolved"
+    assert "dns:example.com:spf_missing" not in stored
+    assert "example.com" not in sender.sent[0].body

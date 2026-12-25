@@ -15,6 +15,10 @@ class ReportError(ValueError):
     """A file or attachment that is not a DMARC aggregate report this application can read."""
 
 
+class ReportTooLarge(ReportError):
+    """A report that decompresses past the size it was allowed."""
+
+
 @dataclass(frozen=True)
 class AuthResult:
     """One SPF or DKIM check the receiver ran, whether or not its domain aligned."""

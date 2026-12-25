@@ -3,7 +3,9 @@
 Reports arrive zipped, gzipped or as plain XML, and the file name or content type a reporter
 gives is not always right, so the format is told from the data's first bytes. Every read is
 capped: an attachment or archive member that decompresses past the limit is refused rather than
-read into memory, which is what stops a zip bomb.
+read into memory, which is what stops a zip bomb. A message is capped as a whole too, in
+reports and in what they decompress to together, so many small attachments cannot add up to
+what one is refused for.
 """
 
 from __future__ import annotations
@@ -20,13 +22,18 @@ from email.message import Message
 from pathlib import Path, PurePosixPath
 from typing import IO
 
-from dmarc_dashboard.ingest.types import ReportError, ReportFile
+from dmarc_dashboard.ingest.types import ReportError, ReportFile, ReportTooLarge
 
 logger = logging.getLogger(__name__)
 
 #: The most a single report may decompress to. Aggregate reports are a few kilobytes, and one
 #: holding :data:`~dmarc_dashboard.ingest.parse.MAX_RECORDS` records is about 10 MB.
 MAX_XML_SIZE = 10 * 1024 * 1024
+#: The most one message's reports may decompress to together. A reporter sends one report per
+#: message, and a forwarded digest a handful.
+MAX_MESSAGE_XML_SIZE = 2 * MAX_XML_SIZE
+#: The most parts of one message that are opened as reports.
+MAX_MESSAGE_CANDIDATES = 50
 #: The most entries a zipped report may hold; a real one holds one.
 MAX_ZIP_MEMBERS = 10
 #: The most an archive of reports given to :func:`report_files_in_path` may hold, in entries and
@@ -93,7 +100,7 @@ def open_report(filename: str, data: bytes, *, max_size: int = MAX_XML_SIZE) -> 
         xml = _gunzip(data, max_size)
     elif _looks_like_xml(data):
         if len(data) > max_size:
-            raise ReportError(f"larger than {max_size} bytes")
+            raise ReportTooLarge(f"larger than {max_size} bytes")
         xml = data
     else:
         raise ReportError("not a zip, gzip or XML file")
@@ -103,7 +110,12 @@ def open_report(filename: str, data: bytes, *, max_size: int = MAX_XML_SIZE) -> 
 
 
 def report_files_in_message(
-    raw: bytes, *, on_error: ErrorHandler | None = None, max_size: int = MAX_XML_SIZE
+    raw: bytes,
+    *,
+    on_error: ErrorHandler | None = None,
+    max_size: int = MAX_XML_SIZE,
+    max_total: int = MAX_MESSAGE_XML_SIZE,
+    max_candidates: int = MAX_MESSAGE_CANDIDATES,
 ) -> list[ReportFile]:
     """The report files attached to, or forming the body of, one RFC 5322 message.
 
@@ -115,6 +127,11 @@ def report_files_in_message(
     package cannot read, named by its position in the message (``part 2``), and the whole
     message (``message``) when it cannot be taken apart at all.
 
+    At most ``max_candidates`` candidates are opened, and together they may decompress to at
+    most ``max_total`` bytes; the candidates past either limit are skipped unopened and handed
+    to ``on_error`` like the others, so the reports a message holds never take more memory
+    than that, however many it carries.
+
     The message is read by the modern email policy, and again by the legacy one when that
     fails or trips over a part: the modern policy parses structured headers and raises on a
     malformed MIME parameter such as ``filename*="'``, while the legacy one keeps headers as
@@ -123,6 +140,8 @@ def report_files_in_message(
     :param raw: the message as fetched.
     :param on_error: told the name of each candidate that did not open, and why.
     :param max_size: the most each report may decompress to.
+    :param max_total: the most all the message's reports may decompress to together.
+    :param max_candidates: the most candidates opened.
     :returns: the reports that opened, in the order they appear; empty when there are none.
     """
     report_error = on_error or _log_skipped_part
@@ -136,7 +155,7 @@ def report_files_in_message(
             if not (found or skipped):
                 skipped = [("message", ReportError(f"unreadable message: {_describe(error)}"))]
             continue
-        found, skipped, unreadable = _files_in_message(message, max_size)
+        found, skipped, unreadable = _files_in_message(message, max_size, max_total, max_candidates)
         if not unreadable:
             break
     for name, error in skipped:
@@ -145,16 +164,20 @@ def report_files_in_message(
 
 
 def _files_in_message(
-    message: Message, max_size: int
+    message: Message, max_size: int, max_total: int, max_candidates: int
 ) -> tuple[list[ReportFile], list[tuple[str, ReportError]], bool]:
     """The reports in ``message``, the candidates skipped and why, and if a part was unreadable.
 
-    A part is unreadable when the email package raises reading its headers or body.
+    A part is unreadable when the email package raises reading its headers or body. Once the
+    reports opened so far reach ``max_total`` bytes, or ``max_candidates`` candidates were
+    seen, each candidate after is skipped with the limit as its reason.
     """
     found = []
     skipped = []
     unreadable = False
     candidates = 0
+    total = 0
+    exhausted: ReportError | None = None
     for index, part in enumerate(message.walk(), start=1):
         if part.is_multipart():
             continue
@@ -163,17 +186,38 @@ def _files_in_message(
                 continue
             candidates += 1
             filename = part.get_filename() or f"attachment-{candidates}{_suffix_for(part)}"
+            if candidates > max_candidates:
+                exhausted = ReportError(
+                    f"not opened: the message has more than {max_candidates} attachments that "
+                    "may be reports"
+                )
+            if exhausted is not None:
+                skipped.append((filename, exhausted))
+                continue
             payload = part.get_payload(decode=True)
         except Exception as error:  # a malformed header or body the email package trips over
             skipped.append((f"part {index}", ReportError(f"unreadable part: {_describe(error)}")))
             unreadable = True
             continue
+        remaining = max_total - total
         try:
             if not payload:
                 raise ReportError("empty")
-            found.append(open_report(filename, payload, max_size=max_size))
+            file = open_report(filename, payload, max_size=min(max_size, remaining))
+        except ReportTooLarge as too_large:
+            reason: ReportError = too_large
+            if remaining < max_size:
+                exhausted = reason = ReportError(
+                    f"not opened: the message's reports decompress to more than {max_total} "
+                    "bytes together"
+                )
+            skipped.append((filename, reason))
+            continue
         except ReportError as error:
             skipped.append((filename, error))
+            continue
+        total += len(file.xml)
+        found.append(file)
     return found, skipped, unreadable
 
 
@@ -323,7 +367,7 @@ def _read_capped(stream: IO[bytes], limit: int) -> bytes:
     while chunk := stream.read(_CHUNK):
         total += len(chunk)
         if total > limit:
-            raise ReportError(f"larger than {limit} bytes decompressed")
+            raise ReportTooLarge(f"larger than {limit} bytes decompressed")
         chunks.append(chunk)
     return b"".join(chunks)
 

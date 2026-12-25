@@ -32,6 +32,8 @@ _BOM = b"\xef\xbb\xbf"
 #: verdict for one day, so even a busy domain's reports hold a few hundred; a report past this is
 #: refused rather than stored.
 MAX_RECORDS = 20_000
+#: The longest a domain name may be, in bytes of its ASCII form (RFC 1035).
+MAX_DOMAIN_LENGTH = 253
 
 
 def parse_report(xml: bytes) -> Report:
@@ -91,7 +93,7 @@ def _parse_xml(xml: bytes) -> Element:
 def _policy(element: Element) -> PublishedPolicy:
     """The ``policy_published`` element."""
     return PublishedPolicy(
-        domain=_domain(_required_text(element, "domain")),
+        domain=_policy_domain(_required_text(element, "domain")),
         adkim=_word(element, "adkim"),
         aspf=_word(element, "aspf"),
         p=_word(element, "p"),
@@ -208,6 +210,32 @@ def _word(element: Element, name: str) -> str | None:
 def _domain(text: str) -> str:
     """A domain name, lower-cased and without a trailing dot."""
     return text.lower().rstrip(".")
+
+
+def _policy_domain(text: str) -> str:
+    """The domain a report is about, in the ASCII form DNS uses; it must be a usable name.
+
+    The domain names the report's archive directory and file and is looked up in DNS, so a value
+    that cannot be a domain is refused rather than stored: an empty one (``.`` or ``...`` lose
+    every character to the trailing-dot rule), one with whitespace or an empty label, a label
+    longer than 63 bytes, or a name longer than :data:`MAX_DOMAIN_LENGTH` bytes. A name in
+    another script is kept in its IDNA (``xn--``) form, which is what a DNS question asks.
+    """
+    domain = _domain(text)
+    if not domain or any(character.isspace() for character in domain):
+        raise ReportError(f"<policy_published> has an invalid domain: {text[:100]!r}")
+    try:
+        ascii_form = domain.encode("idna").decode("ascii")
+    except UnicodeError as error:
+        reason = getattr(error, "reason", error)
+        raise ReportError(
+            f"<policy_published> has an invalid domain: {text[:100]!r} ({reason})"
+        ) from error
+    if len(ascii_form) > MAX_DOMAIN_LENGTH:
+        raise ReportError(
+            f"<policy_published> has a domain longer than {MAX_DOMAIN_LENGTH} bytes: {text[:100]!r}"
+        )
+    return ascii_form
 
 
 def _optional_domain(element: Element | None, name: str) -> str | None:

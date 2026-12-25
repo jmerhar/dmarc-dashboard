@@ -20,6 +20,12 @@
 - A saved secret the key file cannot decrypt, after `data/secret.key` is lost or replaced, reads
   as unset and the settings page asks for it again.
 - Limits on what one report may hold, 10 MiB of XML and 20,000 records, past which it is
-  refused.
+  refused, and on one message: 50 attachments that may be reports and 20 MiB of XML in all.
+- A report whose domain cannot be a domain name is refused; long reporter names and domains are
+  shortened in the archive's file names.
+- When the after-fetch action fails, every message of that round it was not applied to says so
+  on the fetcher page, to be handled by hand.
+- The one-off commands (`import`, `reparse`, `fetch`, `dns-check`) log to `data/logs/cli.log`,
+  apart from the web application's and the fetcher's logs.
 - A DNS check whose lookups fail keeps showing what the last successful check found, and says
   when that was.

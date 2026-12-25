@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import gzip
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -10,7 +11,7 @@ import pytest
 from jigkit.db import create_engine, create_sessionmaker
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from dmarc_dashboard.ingest import pipeline
+from dmarc_dashboard.ingest import pipeline, store
 from dmarc_dashboard.ingest.extract import open_report
 from dmarc_dashboard.ingest.pipeline import Tally, ingest_all
 from dmarc_dashboard.ingest.types import ReportFile
@@ -67,3 +68,37 @@ async def test_anything_the_parser_raises_counts_the_file_as_not_a_report(
     assert tally.failed == [
         ("ses.xml.gz", "could not be parsed: RecursionError: maximum recursion depth exceeded")
     ]
+
+
+async def test_a_report_that_cannot_be_archived_fails_alone(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_write = store._write_new
+
+    def refuse_microsoft(directory: Path, name: str, data: bytes, digest: str):
+        """Refuse one report's name, as a file system does for one too long."""
+        if name.startswith("Example_Outlook!"):
+            raise OSError(errno.ENAMETOOLONG, "File name too long")
+        return real_write(directory, name, data, digest)
+
+    monkeypatch.setattr(store, "_write_new", refuse_microsoft)
+
+    tally = await ingest_all(
+        sessionmaker, data_dir, [fixture("microsoft"), fixture("ses")], "import:"
+    )
+
+    assert tally.new == 1
+    assert tally.failed == [("microsoft.xml.gz", "could not be archived: File name too long")]
+
+
+async def test_an_archive_that_cannot_be_written_at_all_stops_the_import(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(directory: Path, name: str, data: bytes, digest: str):
+        """Fail as a full disk does."""
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(store, "_write_new", full)
+
+    with pytest.raises(OSError, match="No space left on device"):
+        await ingest_all(sessionmaker, data_dir, [fixture("ses")], "import:")

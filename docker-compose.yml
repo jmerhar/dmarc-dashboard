@@ -5,9 +5,9 @@
 # which `make up` adds.
 #
 # Everything mutable lives in ./data, which both services share: the database, the key the saved
-# mailbox password is encrypted with (data/secret.key), the reports as they arrived
-# (data/reports/<domain>/<year>/), the geolocation databases (data/geo) and the logs. Back that
-# directory up and there is nothing else to keep.
+# mailbox password and Apprise URL are encrypted with (data/secret.key), the reports as they
+# arrived (data/reports/<domain>/<year>/), the geolocation databases (data/geo) and the logs.
+# Back that directory up and there is nothing else to keep.
 #
 # Everything else, the mailbox included, is set up in the browser: open the interface after the
 # first start, make the first account, and follow the steps.

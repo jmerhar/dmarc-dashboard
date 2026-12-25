@@ -153,12 +153,22 @@ def test_serving_is_the_default(
 
 
 @pytest.mark.parametrize(("fresh", "status"), [(True, 0), (False, 1)])
-def test_the_health_check_reports_the_heartbeat(
+def test_the_health_check_reports_the_heartbeat_without_logging(
     monkeypatch: pytest.MonkeyPatch, logging_configured: list, fresh: bool, status: int
 ) -> None:
     monkeypatch.setattr(fetcher, "heartbeat_is_fresh", lambda: fresh)
 
     assert cli.main(["fetcher-health"]) == status
+    assert logging_configured == []
+
+
+@pytest.mark.parametrize("argv", [["import", "report.xml"], ["reparse"], ["fetch"], ["dns-check"]])
+def test_the_one_off_commands_log_to_a_file_of_their_own(
+    logging_configured: list, settings: Settings, argv: list[str]
+) -> None:
+    cli.main(argv)
+
+    assert logging_configured == [(settings, "cli")]
 
 
 def test_the_fetcher_command_runs_the_service_with_the_key_loaded(

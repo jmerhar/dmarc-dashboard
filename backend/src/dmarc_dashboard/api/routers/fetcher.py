@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from ...appconfig import mailbox_configured, read_config
+from ...appconfig import mailbox_configured, read_config, unreadable_secrets
 from ...models import FetchRequest, FetchRun, MailCursor, MailSeen
 from ..deps import DbDep, get_user
 
@@ -51,6 +51,9 @@ class FolderOut(BaseModel):
 
 class FetcherOut(BaseModel):
     configured: bool
+    #: A password is saved but could not be decrypted, because the key file changed; the
+    #: mailbox counts as not configured until it is entered again, as in the settings.
+    password_unreadable: bool
     #: How the mailbox answered last: ``ok``, ``auth_failed`` or ``error``.
     mail_status: str | None
     mail_error: str | None
@@ -83,6 +86,7 @@ async def fetcher_status(db: DbDep) -> FetcherOut:
     folders = await db.execute(select(MailCursor).order_by(MailCursor.folder))
     return FetcherOut(
         configured=mailbox_configured(config),
+        password_unreadable="imap_password" in await unreadable_secrets(db, config),
         mail_status=config.mail_status,
         mail_error=config.mail_error,
         mail_checked_at=config.mail_checked_at,

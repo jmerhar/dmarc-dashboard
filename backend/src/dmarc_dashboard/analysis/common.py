@@ -58,7 +58,7 @@ class Thresholds:
     The first six share their names and defaults with :data:`dmarc_dashboard.thresholds.THRESHOLDS`,
     whose resolved values can be passed in by name; the rest are the analyses' own. Rates with a
     float default are fractions (0.98 is 98%); ``warn_rate`` is a whole percentage, as
-    dmarc-report takes it.
+    dmarc-report takes it (https://github.com/jmerhar/scripts/tree/main/scripts/utility/dmarc-report).
     """
 
     #: The overall DMARC fail percentage at or above which an info flag is raised.
@@ -294,7 +294,10 @@ class Identify(Protocol):
 
 @dataclass(frozen=True)
 class Advice:
-    """A finding with a suggestion, in words and as a code with parameters for translation."""
+    """A finding with a suggestion: an English sentence, and a code with its parameters.
+
+    The interface keys on the code, to choose how to show the advice, rather than on the wording.
+    """
 
     code: str
     message: str

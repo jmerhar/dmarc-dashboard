@@ -455,14 +455,23 @@ async def enrich_many(
     resolver: Resolver | None,
     *,
     concurrency: int = ENRICH_CONCURRENCY,
+    on_done: Callable[[], None] | None = None,
 ) -> dict[str, IpInfo]:
-    """:func:`enrich_ip` for each distinct address, at most ``concurrency`` at a time."""
+    """:func:`enrich_ip` for each distinct address, at most ``concurrency`` at a time.
+
+    :param on_done: called as each address's lookups finish, so a caller can show it is still
+        moving: a batch can take minutes when the reverse lookups time out, while one address
+        takes at most a PTR question and :data:`MAX_PTR_NAMES` forward ones.
+    """
     limit = asyncio.Semaphore(concurrency)
 
     async def one(ip: str) -> IpInfo:
         """Enrich one address once a slot is free."""
         async with limit:
-            return await enrich_ip(ip, geo, resolver)
+            found = await enrich_ip(ip, geo, resolver)
+        if on_done is not None:
+            on_done()
+        return found
 
     async with asyncio.TaskGroup() as group:
         tasks = {ip: group.create_task(one(ip)) for ip in dict.fromkeys(ips)}

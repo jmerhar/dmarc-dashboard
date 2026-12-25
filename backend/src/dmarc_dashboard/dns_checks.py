@@ -794,6 +794,45 @@ class DkimResult:
     findings: list[Finding]
 
 
+def _dkim_key_kind(record: str | None) -> str:
+    """What one selector's record holds, in a few words: ``a 2048-bit RSA key``, ``no record``.
+
+    For a message about a key that changed; the record itself is a long base64 string that
+    would make it unreadable.
+    """
+    if record is None:
+        return "no record"
+    try:
+        tags = dict(_tags(record))
+    except ValueError:
+        tags = {}
+    if "p" not in tags:
+        return "a record without a key"
+    key = "".join(tags["p"].split())
+    if not key:
+        return "a revoked key"
+    algorithm = tags.get("k", "rsa").lower()
+    if algorithm == "ed25519":
+        return "an Ed25519 key"
+    if algorithm != "rsa":
+        return f"a key of type k={algorithm[:20]}"
+    try:
+        public_key = load_der_public_key(base64.b64decode(key, validate=True))
+    except binascii.Error, ValueError, UnsupportedAlgorithm:
+        public_key = None
+    if not isinstance(public_key, rsa.RSAPublicKey):
+        return "an invalid RSA key"
+    return f"a {public_key.key_size}-bit RSA key"
+
+
+def _dkim_change_message(selector: str, old: str | None, new: str | None) -> str:
+    """A short sentence saying how a selector's key changed, naming the keys but not the records."""
+    before, after = _dkim_key_kind(old), _dkim_key_kind(new)
+    if before == after:
+        return f"The key of DKIM selector {selector} was replaced with another: {after}."
+    return f"The key of DKIM selector {selector} changed from {before} to {after}."
+
+
 def _dkim_key_finding(selector: str, name: str, record: str) -> Finding | None:
     """The finding about the key in one selector's record, or ``None`` when it is sound."""
     try:
@@ -1209,8 +1248,7 @@ def diff_checks(
                     Finding(
                         "dkim_selector_changed",
                         "info",
-                        f"The key record of DKIM selector {selector} changed from "
-                        f"{_shown(old)} to {_shown(new)}.",
+                        _dkim_change_message(selector, old, new),
                         {"selector": selector, "previous": old, "current": new},
                     )
                 )

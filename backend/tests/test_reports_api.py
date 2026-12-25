@@ -354,6 +354,22 @@ async def test_a_directory_in_place_of_the_file_is_404(client, user, app, settin
     assert response.json()["detail"] == "file_missing"
 
 
+@pytest.mark.parametrize("name", ["copy.db", "keys/old.key", "logs/app.log"])
+async def test_no_file_in_the_data_directory_outside_the_archive_is_served(
+    client, user, app, settings, name: str
+) -> None:
+    (settings.data_dir / name).parent.mkdir(parents=True, exist_ok=True)
+    (settings.data_dir / name).write_bytes(XML)
+    async with build(app) as b:
+        report = await b.report("example.com", record())
+    await set_file_path(app, report.id, name)
+
+    for suffix in ("/file", "/xml"):
+        response = await client.get(f"/api/reports/{report.id}{suffix}")
+        assert response.status_code == 404, suffix
+        assert response.json()["detail"] == "file_missing"
+
+
 @pytest.mark.parametrize("escape", ["relative", "absolute", "symlink"])
 async def test_no_file_outside_the_data_directory_is_served(
     client, user, app, settings, tmp_path: Path, escape: str

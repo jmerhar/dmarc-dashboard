@@ -208,6 +208,41 @@ def test_documents_that_are_not_readable_reports(xml: bytes, reason: str) -> Non
         parse_report(xml)
 
 
+def policy_domain(domain: str) -> bytes:
+    """A small report about ``domain``."""
+    return report(policy=f"<policy_published><domain>{domain}</domain></policy_published>")
+
+
+@pytest.mark.parametrize(
+    ("domain", "reason"),
+    [
+        (".", "has an invalid domain: '.'"),
+        ("...", "has an invalid domain: '...'"),
+        ("example .com", "has an invalid domain: 'example .com'"),
+        ("example\t.com", "has an invalid domain"),
+        ("example..com", r"has an invalid domain: 'example\.\.com' \(label empty"),
+        ("a" * 64 + ".com", r"\(label too long\)"),
+        (("a" * 63 + ".") * 4 + "com", "has a domain longer than 253 bytes"),
+    ],
+)
+def test_a_policy_domain_that_cannot_be_a_domain_is_refused(domain: str, reason: str) -> None:
+    with pytest.raises(ReportError, match=reason):
+        parse_report(policy_domain(domain))
+
+
+@pytest.mark.parametrize(
+    ("domain", "parsed"),
+    [
+        ("Bücher.DE.", "xn--bcher-kva.de"),
+        ("_dmarc-test.example.com", "_dmarc-test.example.com"),
+        (("a" * 63 + ".") * 3 + "a" * 61, ("a" * 63 + ".") * 3 + "a" * 61),
+    ],
+)
+def test_a_policy_domain_is_kept_in_its_ascii_form(domain: str, parsed: str) -> None:
+    assert len(parsed) <= parse.MAX_DOMAIN_LENGTH
+    assert parse_report(policy_domain(domain)).policy.domain == parsed
+
+
 @pytest.mark.parametrize(
     ("old", "new", "reason"),
     [

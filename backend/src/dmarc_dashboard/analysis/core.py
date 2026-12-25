@@ -1,6 +1,7 @@
 """The summary dmarc-report prints: totals, policies, failing sources and the flags.
 
-The numbers follow the dmarc-report shell tool exactly, so the two agree on the same archive:
+The numbers follow the dmarc-report shell tool exactly, so the two agree on the same archive
+(the tool: https://github.com/jmerhar/scripts/tree/main/scripts/utility/dmarc-report):
 
 * *aligned pass* is the receiver's ``policy_evaluated`` DKIM or SPF verdict being ``pass``, which
   is what DMARC enforced; everything else is a failure;

@@ -59,10 +59,20 @@ class Outcome:
 
 
 async def reconcile(db: AsyncSession, conditions: Iterable[Condition], now: datetime) -> Outcome:
-    """Make the alert table match ``conditions``; runs in the caller's writing transaction."""
+    """Make the alert table match ``conditions``; runs in the caller's writing transaction.
+
+    Conditions about a domain that is ignored when they are reconciled are dropped: they were
+    gathered in an earlier transaction, and a domain ignored since must not have its alerts
+    reopened or sent. The domains are read here, under the write lock, so no change can come in
+    between.
+    """
     outcome = Outcome()
-    wanted = {condition.key: condition for condition in conditions}
-    domains = {domain.name: domain.id for domain in (await db.execute(select(Domain))).scalars()}
+    rows = list((await db.execute(select(Domain))).scalars())
+    domains = {domain.name: domain.id for domain in rows}
+    ignored = {domain.name for domain in rows if domain.ignored}
+    wanted = {
+        condition.key: condition for condition in conditions if condition.domain not in ignored
+    }
     alerts = {alert.key: alert for alert in (await db.execute(select(Alert))).scalars()}
 
     for key, condition in wanted.items():

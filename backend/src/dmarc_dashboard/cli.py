@@ -58,15 +58,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command ``argv`` names; returns the process's exit status."""
     args = build_parser().parse_args(argv)
-    settings = get_settings()
     command = args.command or "serve"
-    # The fetcher is a second long-running process on the same data directory, so it keeps a
-    # log file of its own rather than rotating the web application's.
-    configure_logging(settings, name="fetcher" if command == "fetcher" else None)
     if command == "fetcher-health":
+        # Run every few seconds by the container's health check, so it logs nothing.
         from .fetcher import heartbeat_is_fresh
 
         return 0 if heartbeat_is_fresh() else 1
+    settings = get_settings()
+    configure_logging(settings, name=log_name(command))
     if command == "serve":
         from jigkit.web import serve
 
@@ -89,6 +88,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SchemaNotCurrent as problem:
         print(f"dmarc-dashboard: {problem}", file=sys.stderr)
         return 1
+
+
+def log_name(command: str) -> str | None:
+    """The log file a command writes to: None for the web application's own.
+
+    Each process on the data directory keeps a file of its own, since two processes rotating one
+    file lose lines: the web application, the fetcher service, and the one-off commands.
+    """
+    if command == "serve":
+        return None
+    return "fetcher" if command == "fetcher" else "cli"
 
 
 def require_migrations(settings: Settings) -> None:

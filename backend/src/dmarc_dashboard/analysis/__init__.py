@@ -10,6 +10,9 @@ Each module's functions take a session and a :class:`Scope` and return frozen da
 * :mod:`.coverage`: reporters, subdomain traffic and DKIM selectors;
 * :mod:`.trends`: daily series and anomalies;
 * :mod:`.mismatch`: the reported policy against the published one.
+
+dmarc-report is the shell tool whose summary :mod:`.core` matches:
+https://github.com/jmerhar/scripts/tree/main/scripts/utility/dmarc-report
 """
 
 from .common import Identify, Scope, SenderGuessLike, Thresholds

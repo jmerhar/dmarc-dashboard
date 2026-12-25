@@ -62,11 +62,13 @@ async def test_an_empty_database_has_an_empty_overview(client: httpx.AsyncClient
     assert (await client.get("/api/domains")).json() == []
 
 
-async def test_the_period_starts_at_midnight_days_ago(client: httpx.AsyncClient, user) -> None:
+async def test_the_period_is_that_many_whole_days_ending_today(
+    client: httpx.AsyncClient, user
+) -> None:
     body = (await client.get("/api/overview", params={"days": 7})).json()
 
     since = body["since"]
-    expected = (utcnow() - timedelta(days=7)).date().isoformat()
+    expected = (utcnow() - timedelta(days=6)).date().isoformat()
     assert since.startswith(f"{expected}T00:00:00")
     assert body["until"] > since
 
@@ -201,7 +203,7 @@ async def test_a_domain_without_dns_or_reports_in_the_period(client, user, app) 
 
     assert body["name"] == "example.com"
     assert body["dns"] is None
-    assert len(body["days"]) == 31
+    assert len(body["days"]) == 30
     assert {point["messages"] for point in body["days"]} == {0}
     assert body["days"][-1]["day"] == body["until"][:10]
     assert body["last_report_day"] == OLD.date().isoformat()
@@ -259,8 +261,8 @@ async def test_a_domain_in_depth(client: httpx.AsyncClient, user, app) -> None:
 
     assert body["core"]["totals"]["messages"] == 10
     assert body["core"]["totals"]["aligned_pass"] == 8
-    # From the period's start, five days ago, to today.
-    assert len(body["days"]) == 6
+    # Five days, the last of them today.
+    assert len(body["days"]) == 5
     assert body["days"][-1]["day"] == body["until"][:10]
     assert body["last_report_day"] == RECENT.date().isoformat()
     assert sum(point["messages"] for point in body["days"]) == 10
