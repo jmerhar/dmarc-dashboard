@@ -433,3 +433,23 @@ async def test_reading_the_settings_saves_nothing(client, user, app: FastAPI) ->
     async with app.state.services.engine.connect() as connection:
         rows = (await connection.execute(text("SELECT count(*) FROM app_config"))).scalar()
     assert rows == 0
+
+
+async def test_the_network_tests_leave_a_stale_session_for_the_next_request(
+    client, user, mailbox, app: FastAPI
+) -> None:
+    """Extending a session is a write, which a read-only endpoint does not make."""
+    stale = "2000-01-01 00:00:00.000000"
+    async with app.state.services.engine.begin() as connection:
+        await connection.execute(text(f"UPDATE session SET last_seen_at = '{stale}'"))
+
+    await client.post("/api/settings/mailbox/test", json=MAILBOX)
+    await client.post("/api/settings/alerts/test", json={"notify_url": "ntfy://a.example/x"})
+    async with app.state.services.engine.connect() as connection:
+        kept = (await connection.execute(text("SELECT last_seen_at FROM session"))).scalar()
+    await client.get("/api/settings")
+    async with app.state.services.engine.connect() as connection:
+        extended = (await connection.execute(text("SELECT last_seen_at FROM session"))).scalar()
+
+    assert str(kept).startswith("2000-01-01")
+    assert not str(extended).startswith("2000-01-01")

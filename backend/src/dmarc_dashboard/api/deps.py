@@ -92,9 +92,14 @@ DbDep = Annotated[AsyncSession, Depends(get_db, scope="function")]
 
 
 async def get_session(request: Request, db: DbDep) -> Session:
-    """The browser's live session; without one the request is refused with 401."""
+    """The browser's live session; without one the request is refused with 401.
+
+    An endpoint marked :func:`read_only` leaves a stale session's expiry for the next request to
+    extend, since extending it is a write and that endpoint waits on the network.
+    """
     token = request.cookies.get(SESSION_COOKIE)
-    session = await SESSIONS.find(db, token) if token else None
+    extend = not getattr(request.scope.get("endpoint"), READ_ONLY, False)
+    session = await SESSIONS.find(db, token, extend=extend) if token else None
     if session is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_AUTHENTICATED)
     return session
