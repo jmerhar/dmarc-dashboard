@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feedback xmlns="urn:ietf:params:xml:ns:dmarc-2.0">
+  <report_metadata>
+    <org_name>Example Receiver</org_name>
+    <email>dmarc@example.org</email>
+    <report_id>bis-0001</report_id>
+    <date_range>
+      <begin>1699920000</begin>
+      <end>1700006400</end>
+    </date_range>
+  </report_metadata>
+  <policy_published>
+    <domain>example.com</domain>
+    <discovery_method>TreeWalk</discovery_method>
+    <p>reject</p>
+    <sp>quarantine</sp>
+    <np>Reject</np>
+    <testing>N</testing>
+  </policy_published>
+  <record>
+    <row>
+      <source_ip>203.0.113.7</source_ip>
+      <count>12</count>
+      <policy_evaluated>
+        <disposition>reject</disposition>
+        <dkim>fail</dkim>
+        <spf>fail</spf>
+      </policy_evaluated>
+    </row>
+    <identifiers>
+      <header_from>example.com</header_from>
+    </identifiers>
+    <auth_results>
+      <spf>
+        <domain>example.com</domain>
+        <scope>mfrom</scope>
+        <result>fail</result>
+      </spf>
+    </auth_results>
+  </record>
+</feedback>
