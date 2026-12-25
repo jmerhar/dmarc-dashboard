@@ -1,0 +1,7 @@
+/*
+ * The interface's look: jigkit's base stylesheet, which carries the colours (light and dark), the
+ * form controls, cards, tables and the header, and then this application's own rules. To change
+ * the palette, redefine its custom properties on :root here.
+ */
+
+@import "@jmerhar/jigkit/styles/base.css";

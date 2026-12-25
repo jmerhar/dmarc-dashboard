@@ -1,0 +1,10 @@
+# What this application was made from; `copier update` reads it. Changes here are overwritten.
+_commit: v0.25.1
+_src_path: gh:jmerhar/jigkit
+app_slug: dmarc-dashboard
+app_title: DMARC Dashboard
+author: Jure Merhar
+description: Fetches DMARC aggregate reports from a mailbox, archives them per domain,
+    and shows what they say
+github_owner: jmerhar
+package: dmarc_dashboard

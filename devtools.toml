@@ -1,0 +1,137 @@
+# Shared build tooling from jmerhar/devtools, fetched into .devtools/ by bin/devtools-fetch.sh.
+[fetch]
+ref = "v1"
+files = [
+  "make/devtools.mk",
+  "config/ruff.toml",
+  "bin/lint.sh",
+  "bin/ci-ruff.sh",
+  "bin/check-compose.sh",
+  "bin/check-lockfile.sh",
+  "bin/lockfile.sh",
+  "bin/version.py",
+  "bin/release.sh",
+  "bin/github-release.sh",
+  "bin/openapi.sh",
+  "bin/export-openapi.py",
+  "bin/dev.sh",
+  "bin/ci.py",
+  "bin/app-icons.sh",
+  "bin/devtools-check.py",
+  "fetch/devtools-fetch.sh",
+  "make/npm.mk",
+  "bin/npm-ci.sh",
+  "make/python.mk",
+  "bin/python-venv.sh",
+  "bin/check-python.py",
+]
+coverage = true
+
+# The home-screen icons, rendered from the drawing (`make app-icons`).
+[icons]
+svg = "frontend/icons/app-icon.svg"
+out = "frontend/public/icons"
+background = "#2f6f5e"
+
+# Every check `make lint` runs.
+[lint]
+checks = ["shellcheck", "ruff", "lockfile", "version", "compose", "devtools", "python"]
+ruff = "backend/.venv/bin/ruff"
+
+# Each combination of compose files that is run, validated by `make lint` and CI.
+[compose]
+stacks = [
+  ["docker-compose.yml"],
+  ["docker-compose.yml", "docker-compose.build.yml"],
+]
+
+# The stack `make dev` starts with hot reload.
+[dev]
+compose_files = ["docker-compose.yml", "docker-compose.dev.yml"]
+
+# The interface, whose lockfile resolves only to the public registry.
+[npm]
+dirs = ["frontend"]
+
+# Where the release version is written; the compose file follows the image's release line.
+[version]
+pyprojects = ["backend/pyproject.toml"]
+npm = ["frontend"]
+images = ["ghcr.io/jmerhar/dmarc-dashboard"]
+
+[release]
+title = "DMARC Dashboard"
+
+# The committed schema and the interface's types generated from it (`make openapi`).
+[openapi]
+app = "dmarc_dashboard.api.schema:build_app"
+schema = "frontend/openapi.json"
+types = "frontend/src/lib/api-types.ts"
+defaults_optional = false
+
+# .github/dependabot.yml, generated from these by `make devtools-fix`: GitHub Actions, then each
+# update below. Each takes a release once it is three days old, in one weekly pull request of minor
+# and patch releases and another of majors, which waits for a hand migration. A pull request builds
+# the image, so a dependency that breaks it fails there.
+[[dependabot.update]]
+ecosystem = "npm"
+directory = "/frontend"
+group = "frontend"
+comment = "The interface."
+
+[[dependabot.update]]
+ecosystem = "pip"
+directory = "/backend"
+group = "backend"
+comment = "The backend's declared ranges; only a release outside one opens a pull request."
+
+# codecov.yml, generated from coverage.toml and this by `make devtools-fix`.
+[codecov]
+paths = { backend = ["backend/"], frontend = ["frontend/src/"] }
+
+# CI, run by jmerhar/devtools' python-docker-app.yml (.github/workflows/ci.yml): each suite is a job,
+# the image is built once all of them and the coverage gate pass, and a version tag gets its
+# GitHub release.
+[ci]
+junit = ["backend/junit/*.xml"]
+coverage_description = "Backend + interface HTML coverage report"
+
+# Through the same script as `make test-backend`, so CI and a local run cannot drift.
+[[ci.suite]]
+name = "backend"
+python = true
+install = 'pip install -e "backend[test]"'
+run = "bin/test-backend.sh -v --junitxml=junit/backend.xml --cov --cov-report=term-missing --cov-report=xml --cov-report=json --cov-report=html"
+env = { PYTHON = "python" }
+coverage = ["backend/coverage.xml", "backend/coverage.json", "backend/htmlcov", "backend/junit"]
+
+[[ci.suite]]
+name = "frontend"
+node = true
+install = "npm ci --no-audit --no-fund --prefix frontend"
+run = "bin/test-frontend.sh"
+coverage = ["frontend/coverage"]
+
+# The interface's types are generated from the API's schema; regenerating and diffing makes a
+# changed response model without `make openapi` fail the build.
+[[ci.suite]]
+name = "contract"
+python = true
+node = true
+install = "pip install -e backend && npm ci --no-audit --no-fund --prefix frontend"
+run = ".devtools/bin/openapi.sh && git diff --exit-code frontend/openapi.json frontend/src/lib/api-types.ts"
+env = { PYTHON = "python" }
+
+[[ci.suite]]
+name = "lint"
+python = true
+install = "pip install ruff"
+run = ".devtools/bin/lint.sh"
+env = { RUFF = "ruff" }
+
+[[ci.image]]
+image = "ghcr.io/jmerhar/dmarc-dashboard"
+
+[python]
+dockerfiles = ["Dockerfile"]
+pyprojects = ["backend/pyproject.toml"]
