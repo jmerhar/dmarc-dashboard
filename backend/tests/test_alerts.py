@@ -497,3 +497,9 @@ async def test_an_ignored_domain_raises_nothing(sessionmaker) -> None:
 
     assert dns == ["dns:example.net:dmarc_no_rua"]
     assert operational == ["reports:example.net:missing"]
+
+
+def test_days_are_written_day_first_without_a_leading_zero() -> None:
+    from dmarc_dashboard.alerts.engine import day_name
+
+    assert day_name(datetime(2026, 12, 4, tzinfo=UTC)) == "4 Dec 2026"

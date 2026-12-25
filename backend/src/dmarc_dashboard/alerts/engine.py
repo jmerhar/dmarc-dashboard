@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from jigkit.db import session_scope
@@ -27,6 +27,11 @@ KIND_ORDER: dict[str, int] = {"actionable": 0, "suspicious": 1, "operational": 2
 TITLE = "DMARC Dashboard"
 #: Alerts listed in one notification before the rest are summed up.
 MAX_LISTED = 15
+
+
+def day_name(moment: date) -> str:
+    """A day as alerts write it, such as ``4 Dec 2026``: day first, the month in words."""
+    return f"{moment.day} {moment:%b %Y}"
 
 
 @dataclass(frozen=True)

@@ -26,7 +26,7 @@ from ..appconfig import read_config
 from ..dnsstate import followed_domains, latest_dns_checks, published_policy
 from ..models import DnsCheck, Domain
 from ..thresholds import resolve
-from .engine import Condition
+from .engine import Condition, day_name
 
 #: Days back from today whose anomalies are raised: reports arrive a day or two after the day
 #: they cover, so the newest days are usually still incomplete.
@@ -176,7 +176,7 @@ async def _anomaly_conditions(
                 code="fail_spike",
                 domain=domain.name,
                 title=(
-                    f"{domain.name}: {spike.fail} messages failed DMARC on {day:%d %b %Y}, "
+                    f"{domain.name}: {spike.fail} messages failed DMARC on {day_name(day)}, "
                     f"{times} the usual {spike.baseline_mean:.0f} a day."
                 ),
                 details={"day": day.isoformat(), "fail": spike.fail, "factor": spike.factor},
@@ -198,7 +198,7 @@ async def _anomaly_conditions(
                     title=(
                         f"{domain.name}: {source.messages} failing messages came from {what}, "
                         f"which sent no failing mail in the {thresholds.baseline_days} days before "
-                        f"{day:%d %b %Y}."
+                        f"{day_name(day)}."
                     ),
                     details={"day": day.isoformat(), "kind": source.kind, "value": source.value},
                 ),

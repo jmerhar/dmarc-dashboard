@@ -18,7 +18,7 @@ from ..appconfig import mailbox_configured, read_config, unreadable_secrets
 from ..dnsstate import latest_dns_checks
 from ..models import Domain, FetchRun, Report, User
 from ..thresholds import resolve
-from .engine import Condition
+from .engine import Condition, day_name
 
 #: DNS findings at these severities raise alerts; information does not.
 ALERTING_SEVERITIES = {"problem", "warning"}
@@ -167,7 +167,7 @@ async def operational_conditions(db: AsyncSession, now: datetime) -> list[Condit
                     domain=domain,
                     title=(
                         f"{domain}: no report has covered the last {days} days; the latest "
-                        f"ended {last:%d %b %Y}."
+                        f"ended {day_name(last)}."
                     ),
                     details={"last_report_end": last.isoformat(), "days": days},
                 )

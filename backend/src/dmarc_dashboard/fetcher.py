@@ -73,6 +73,8 @@ DNS_INTERVAL = timedelta(hours=24)
 #: The longest the alerts go without being evaluated, so conditions that depend on time alone,
 #: such as reports that stopped arriving, are raised without other work to prompt them.
 ALERT_INTERVAL = timedelta(minutes=10)
+#: How long after a failed download of the geolocation databases the next is tried.
+GEO_RETRY = timedelta(hours=1)
 #: How far back the DKIM selectors a DNS check looks for were seen.
 SELECTOR_WINDOW = timedelta(days=30)
 #: Source addresses looked up per round, so a large import is worked through gradually.
@@ -114,6 +116,8 @@ class Fetcher:
     #: Touched on every tick, for the container's health check.
     heartbeat: Path = HEARTBEAT
     _geo: enrich.GeoDatabase | None = field(default=None, init=False, repr=False)
+    #: When a download of the geolocation databases last failed; None when none has.
+    _geo_failed_at: datetime | None = field(default=None, init=False, repr=False)
     #: When the alerts were last evaluated by this process; None before the first time.
     _alerted_at: datetime | None = field(default=None, init=False, repr=False)
 
@@ -462,11 +466,20 @@ class Fetcher:
         return self._geo
 
     async def refresh_geo(self) -> None:
-        """Download this month's geolocation databases if they are not on disk yet."""
+        """Download this month's geolocation databases if they are not on disk yet.
+
+        After a failed download nothing is tried for :data:`GEO_RETRY`, so a site that is down
+        is not asked again at every DNS check a new domain starts.
+        """
+        now = self.clock()
+        if self._geo_failed_at is not None and now - self._geo_failed_at < GEO_RETRY:
+            return
         self.geo_dir.mkdir(parents=True, exist_ok=True)
         results = await enrich.refresh_geo_databases(
-            self.geo_dir, http_get=self.http_get, today=self.clock().date()
+            self.geo_dir, http_get=self.http_get, today=now.date()
         )
+        failed = any(result.status == "failed" for result in results)
+        self._geo_failed_at = now if failed else None
         if any(result.status == "updated" for result in results) and self._geo is not None:
             self._geo.close()
             self._geo = None

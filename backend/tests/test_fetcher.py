@@ -2012,3 +2012,28 @@ async def test_saved_settings_that_cannot_connect_fail_the_round(
     async with session_scope(sessionmaker) as db:
         config = await load_config(db)
     assert (config.mail_status, config.mail_error) == ("error", run.error)
+
+
+async def test_a_failed_download_is_not_tried_again_for_an_hour(
+    service: Fetcher, clock: Clock
+) -> None:
+    asked: list[str] = []
+
+    async def unreachable(url: str) -> bytes | None:
+        """Fail as a site that is down would."""
+        asked.append(url)
+        raise OSError("connection refused")
+
+    service.http_get = unreachable
+
+    await service.refresh_geo()
+    tried = len(asked)
+    await service.refresh_geo()
+    clock.now += timedelta(minutes=59)
+    await service.refresh_geo()
+    assert tried > 0 and len(asked) == tried
+
+    clock.now += timedelta(minutes=2)
+    service.http_get = FakeDownload()
+    await service.refresh_geo()
+    assert service._geo_failed_at is None
