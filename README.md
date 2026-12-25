@@ -1,21 +1,101 @@
 # DMARC Dashboard
 
-Fetches DMARC aggregate reports from a mailbox, archives them per domain, and shows what they say.
+Fetches DMARC aggregate reports from a mailbox, archives them per domain, and shows what they say:
+who sends mail as your domains, what passes and what fails, whether your policy can be tightened,
+and what needs fixing. It checks your published DNS records every day and sends an alert when
+something is wrong or looks suspicious.
 
-A FastAPI backend and a Svelte interface, built on
-[jigkit](https://github.com/jmerhar/jigkit) for its foundations and
-[devtools](https://github.com/jmerhar/devtools) for its build tooling, and shipped as one
-container image.
+It runs as two containers from one image: the web application, and a fetcher that reads the
+mailbox on a schedule. Everything else is set up in the browser.
+
+## What it does
+
+- **Fetches reports over IMAP** from any mailbox (Gmail, Outlook.com, Fastmail, iCloud, your own
+  server), from the folders you choose, leaving the mail untouched unless you ask for it to be
+  marked read or moved. Reports are recognised by their content, zipped or gzipped or plain.
+- **Keeps every report as it arrived** under `data/reports/<domain>/<year>/`, and can rebuild its
+  database from that archive at any time.
+- **Analyses them**: messages, DMARC pass rate and dispositions per domain and per day; the
+  policy each receiver saw and how it changed; senders that authenticate but do not align; SPF
+  and DKIM errors; spoofing sources grouped into ranges with their country and network.
+- **Names the senders** behind source addresses (Google, Microsoft 365, Amazon SES, Brevo,
+  SendGrid, Mailchimp and others, or the network they came from) and gives advice for each, such
+  as which DKIM key a service needs. You can rename a sender and mark it as yours or not.
+- **Judges enforcement readiness**: how much of your legitimate mail passes, and what moving to
+  `p=quarantine`, `p=reject`, `pct=100` or strict alignment would block.
+- **Tells forwarding from spoofing**, and shows reporter coverage, DKIM selectors and mail from
+  subdomains.
+- **Checks DNS daily**: the DMARC record (and the authorisation record for reports sent to
+  another domain), SPF (including its 10-lookup limit), the DKIM selectors seen in reports and
+  their key sizes, MX, MTA-STS and TLS-RPT, and notices when any of them change.
+- **Raises alerts** for problems in DNS, alignment failures, legitimate senders failing, spikes
+  in failing mail, failing sources never seen before, receivers applying a policy other than the
+  one you publish, reports that stop arriving and a mailbox that stops answering. Alerts are kept
+  while they last and resolve themselves; new ones go out through
+  [Apprise](https://github.com/caronc/apprise/wiki) (email, ntfy, Signal, Telegram, Slack and
+  many more).
+
+Source addresses are looked up offline in DB-IP's free databases, downloaded once a month, so no
+address is sent to a third-party service.
 
 ## Running it
 
 ```bash
+mkdir dmarc-dashboard && cd dmarc-dashboard
 curl -O https://raw.githubusercontent.com/jmerhar/dmarc-dashboard/main/docker-compose.yml
-docker compose up -d
+mkdir data && docker compose up -d
 ```
 
-Open http://127.0.0.1:8000 and make the first account. The settings are environment variables,
-each explained in `docker-compose.yml`; the data lives in `./data`.
+Open http://127.0.0.1:8000. The first visit walks through three steps:
+
+1. **The first account.** Whoever opens a new installation first makes it, so do this before
+   anyone else can reach the address.
+2. **The mailbox**: host, port, user name and password, the folders to read, and what to do with
+   a message once its reports are stored. "Test connection" logs in and counts what it would
+   read. For Gmail, use an [app password](https://support.google.com/accounts/answer/185833)
+   (it needs 2-Step Verification); a Gmail label is a folder of the same name, so a filter that
+   labels report mail `DMARC` and the folder `DMARC` keep the fetcher to report mail.
+3. **Alerts**: an Apprise URL, such as `mailto://user:password@smtp.example.com?to=me@example.com`
+   or `ntfys://ntfy.sh/my-topic`, with a button that sends a test.
+
+The settings page changes all of it later. The few settings that belong to the deployment rather
+than the application, such as `PUBLIC_URL` for a reverse proxy and the user the containers run
+as, are environment variables explained in `docker-compose.yml`.
+
+To receive reports at all, your domains' DMARC records need a `rua=mailto:` address that ends up
+in the mailbox the fetcher reads.
+
+### Importing reports you already have
+
+```bash
+docker compose exec dmarc-dashboard python -m dmarc_dashboard import /data/import/archive.zip
+```
+
+`import` takes report files, folders of them, or a zip archive of them (such as a downloaded
+folder of saved attachments); put them under `./data` so the container can read them. A report
+already kept is skipped.
+
+### Commands
+
+Run inside either container with `docker compose exec dmarc-dashboard python -m dmarc_dashboard`:
+
+| Command | What it does |
+|---|---|
+| `import PATH...` | import report files, folders or zip archives |
+| `fetch` | fetch new reports now (the interface's "Fetch now" does the same through the fetcher) |
+| `dns-check` | check every domain's DNS records now and print the findings |
+| `reparse` | rebuild the reports' rows from the archive |
+
+### Data, backups and secrets
+
+Everything lives in `./data`: the SQLite database, `secret.key`, the report archive, the
+geolocation databases and the logs. Back up the whole directory.
+
+The mailbox password and the Apprise URL are stored encrypted with `data/secret.key`, which the
+application creates on first start. That keeps them out of database dumps and copies of the
+database file; anyone who can read the whole data directory can still decrypt them, so protect
+it like the password itself. Without the key the saved secrets cannot be read, and have to be
+entered again.
 
 ## Developing
 
@@ -25,17 +105,30 @@ make install    # the backend's virtualenv and the frontend's packages
 make openapi    # once, then after changing the API: the schema and the interface's types
 make check      # lint, the API contract, both suites and their coverage gates
 make dev        # the stack with hot reload: the API on :8000, the interface on :5173
+make test-integration   # the IMAP source against a GreenMail container (needs Docker)
 ```
 
-`make help` lists the rest.
+`make help` lists the rest. Built on [jigkit](https://github.com/jmerhar/jigkit) for its
+foundations and [devtools](https://github.com/jmerhar/devtools) for its build tooling.
 
 | Path | What it holds |
 |---|---|
-| `backend/src/dmarc_dashboard/` | settings, models, the API's routes |
-| `backend/alembic/` | migrations, run by the container before it serves |
-| `backend/tests/` | pytest, against a throwaway database per test |
+| `backend/src/dmarc_dashboard/ingest/` | taking reports out of mail and files, parsing and archiving them |
+| `backend/src/dmarc_dashboard/mail/` | the IMAP source |
+| `backend/src/dmarc_dashboard/analysis/` | what the stored reports say |
+| `backend/src/dmarc_dashboard/alerts/` | the conditions that raise alerts, and notifying |
+| `backend/src/dmarc_dashboard/fetcher.py` | the companion service |
+| `backend/src/dmarc_dashboard/dns_checks.py` | the daily DNS checks |
+| `backend/src/dmarc_dashboard/enrich.py`, `senders.py` | address lookups, and naming senders |
+| `backend/src/dmarc_dashboard/api/` | the API's routes |
+| `backend/alembic/` | migrations, run by the web container before it serves |
+| `backend/tests/` | pytest, against a throwaway database per test; `integration/` needs Docker |
 | `frontend/src/` | the interface: `App.svelte`, `pages/`, `components/`, `lib/` |
 | `frontend/icons/app-icon.svg` | the home-screen icon; `make app-icons` renders `frontend/public/icons/` |
+
+## Credits
+
+IP geolocation by [DB-IP](https://db-ip.com), under CC BY 4.0.
 
 ## License
 

@@ -9,3 +9,6 @@ services:
       context: .
       args:
         NPM_REGISTRY: ${NPM_REGISTRY:-}
+  # The same image, built once for the web application.
+  fetcher:
+    pull_policy: never

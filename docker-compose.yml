@@ -1,32 +1,45 @@
-# The stack, as one service.
+# The stack: the web application and the fetcher, two services from one image.
 #
 # Self-contained: this file is all anyone needs to run DMARC Dashboard, so it pulls the published
 # image rather than naming a build context. Building from source is docker-compose.build.yml,
 # which `make up` adds.
 #
-# Everything mutable lives in ./data: the database, and the rotating log in data/logs. Back that
+# Everything mutable lives in ./data, which both services share: the database, the key the saved
+# mailbox password is encrypted with (data/secret.key), the reports as they arrived
+# (data/reports/<domain>/<year>/), the geolocation databases (data/geo) and the logs. Back that
 # directory up and there is nothing else to keep.
+#
+# Everything else, the mailbox included, is set up in the browser: open the interface after the
+# first start, make the first account, and follow the steps.
+
+# What both services share: the image, the user, the hardening and the data.
+x-common: &common
+  # The release line: every release that keeps these settings and the stored data working.
+  image: ghcr.io/jmerhar/dmarc-dashboard:0.1
+  restart: unless-stopped
+  # Runs as an ordinary user so the files under ./data belong to a real account on the host.
+  # Change it to match the owner of that directory.
+  user: "${APP_UID:-1000}:${APP_GID:-1000}"
+  # Nothing in the image is written at run time: the application writes only to /data and /tmp,
+  # and Python writes no bytecode. It needs no Linux capabilities.
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  volumes:
+    - ./data:/data
+
 services:
+  # The interface and its API. It applies the database migrations before it serves.
   dmarc-dashboard:
-    # The release line: every release that keeps these settings and the stored data working.
-    image: ghcr.io/jmerhar/dmarc-dashboard:0.1
+    <<: *common
     container_name: dmarc-dashboard
-    restart: unless-stopped
-    # Runs as an ordinary user so the files under ./data belong to a real account on the host.
-    # Change it to match the owner of that directory.
-    user: "${APP_UID:-1000}:${APP_GID:-1000}"
     mem_limit: 512m
-    # Nothing in the image is written at run time: the application writes only to /data and
-    # /tmp, and Python writes no bytecode. It needs no Linux capabilities.
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     environment:
       TZ: ${TZ:-UTC}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # The address people open the app at behind your reverse proxy, such as
-      # https://dmarc-dashboard.example.com. Writes from any other origin are refused, and passkeys
+      # https://dmarc.example.com. Writes from any other origin are refused, and passkeys
       # belong to this address's host name.
       PUBLIC_URL: ${PUBLIC_URL:-}
       # The proxies whose X-Forwarded-For and X-Forwarded-Proto are believed: loopback, and Docker's
@@ -36,13 +49,29 @@ services:
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,172.16.0.0/12}
       COOKIE_SECURE: ${COOKIE_SECURE:-}
       LOGIN_ATTEMPTS_PER_MINUTE: ${LOGIN_ATTEMPTS_PER_MINUTE:-10}
-      # Where notifications go, as an Apprise URL, such as
-      #   NOTIFY_URL=mailto://user:password@smtp.example.com:587/?to=me@example.com
-      # or NOTIFY_URL_FILE naming a file that holds one (a Docker secret). Unset, none are sent.
-      NOTIFY_URL: ${NOTIFY_URL:-}
     ports:
       # Loopback, for a reverse proxy to publish. Until the first account is made, the first
       # person to open the interface makes it, so finish setup before anyone else can reach it.
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"
-    volumes:
-      - ./data:/data
+
+  # Reads the mailbox on the schedule set in the interface, stores the reports it finds, looks up
+  # their sources, checks each domain's DNS records daily and sends the alerts. It reaches the
+  # mailbox, DNS, the alert destinations and download.db-ip.com, and needs no port of its own.
+  fetcher:
+    <<: *common
+    container_name: dmarc-dashboard-fetcher
+    command: ["fetcher"]
+    mem_limit: 384m
+    environment:
+      TZ: ${TZ:-UTC}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    # It waits for the web application's migrations itself, but starting after it saves the wait.
+    depends_on:
+      dmarc-dashboard:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "dmarc_dashboard", "fetcher-health"]
+      interval: 60s
+      timeout: 10s
+      start_period: 60s
+      retries: 3

@@ -25,7 +25,26 @@ services:
       - ./data:/data
       - ./backend/src:/app/src
       - ./backend/alembic:/app/alembic
-    command: ["--reload"]
+    command: ["serve", "--reload"]
+
+  # The fetcher on the same source tree. It does not reload: restart it after changing its code
+  # (`docker compose restart fetcher`).
+  fetcher:
+    build:
+      context: .
+      target: app
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
+    user: root
+    read_only: false
+    environment:
+      LOG_LEVEL: DEBUG
+      LOG_TO_FILE: "false"
+      PYTHONPATH: /app/src
+    volumes:
+      - ./data:/data
+      - ./backend/src:/app/src
+      - ./backend/alembic:/app/alembic
 
   frontend:
     image: node:24-alpine
