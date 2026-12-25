@@ -23,6 +23,7 @@ describe("Overview", () => {
     expect(screen.getByText("Loading…")).toBeInTheDocument();
     expect(await screen.findByText("12,840", { selector: ".kpi-value" })).toBeInTheDocument();
     expect(screen.getByText("42 reports in 30 days")).toBeInTheDocument();
+    expect(screen.getByText("Enforcing", { selector: ".badge" }).closest("article")).toHaveAccessibleName("example.com");
     expect(screen.getByText("97.4%", { selector: ".kpi-value" })).toBeInTheDocument();
     const alerts = screen.getByRole("link", { name: /Open alerts/ });
     expect(alerts).toHaveAttribute("href", "#/alerts");
@@ -34,11 +35,11 @@ describe("Overview", () => {
     expect(com.getByText("Enforcing")).toBeInTheDocument();
     expect(com.getByText("Ready to enforce")).toBeInTheDocument();
     expect(com.getByText("p=reject")).toBeInTheDocument();
-    expect(com.getByText(/^Last report up to [56] Jul 2026/)).toBeInTheDocument();
+    expect(com.getByText("Last report up to 5 Jul 2026")).toBeInTheDocument();
     expect(com.getByRole("img", { name: /^Daily messages for example\.com: 500 messages/ })).toBeInTheDocument();
 
     const org = card("example.org");
-    expect(org.getByText("Partly enforcing")).toBeInTheDocument();
+    expect(org.getByText("Partly enforcing pct=50")).toBeInTheDocument();
     expect(org.getByText("Not ready yet")).toBeInTheDocument();
     expect(org.getByText("p=quarantine pct=50")).toBeInTheDocument();
     expect(org.getByRole("link", { name: "2" })).toHaveAttribute("href", "#/alerts");
@@ -120,7 +121,7 @@ describe("Overview", () => {
 
   it("warns in red when the mailbox refused the login", async () => {
     overview({ "GET /settings": settings({ mailbox: { status: "auth_failed", error: "Invalid credentials" } }) });
-    const banner = await screen.findByRole("alert");
+    const banner = await screen.findByRole("status");
     expect(banner).toHaveClass("bad");
     expect(banner).toHaveTextContent("The mailbox refused the login. Invalid credentials");
   });
@@ -133,7 +134,7 @@ describe("Overview", () => {
 
   it("warns when the saved mailbox password can no longer be read", async () => {
     overview({ "GET /settings": settings({ mailbox: { password_unreadable: true, status: "password_unreadable" } }) });
-    expect(await screen.findByRole("alert")).toHaveTextContent("The saved mailbox password can no longer be read.");
+    expect(await screen.findByRole("status")).toHaveTextContent("The saved mailbox password can no longer be read.");
     expect(screen.getByRole("link", { name: "Enter it again" })).toHaveAttribute("href", "#/settings");
   });
 
@@ -158,5 +159,35 @@ describe("Overview", () => {
     overview({ "GET /overview": overviewData({ ignored_domains: ["old.example"] }), "PUT /domains/old.example": refuse(500, "boom") });
     await fireEvent.click(await screen.findByRole("button", { name: "Follow again" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong (boom).");
+  });
+
+  it("names the period of the figures shown, not the one still loading", async () => {
+    const { api } = fakeApi({ "GET /settings": settings() });
+    let answer7: (value: unknown) => void = () => undefined;
+    vi.spyOn(api, "overview").mockImplementation(async (days) => {
+      if (days === 7) return (await new Promise<unknown>((resolve) => (answer7 = resolve))) as ReturnType<typeof overviewData>;
+      return overviewData({ reports: 1 });
+    });
+    render(Overview, { api });
+    expect(await screen.findByText("1 report in 30 days")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+    expect(screen.getByText("1 report in 30 days")).toBeInTheDocument();
+    answer7(overviewData({ reports: 3 }));
+    expect(await screen.findByText("3 reports in 7 days")).toBeInTheDocument();
+  });
+
+  it("lets a late failure change nothing once a newer answer is shown", async () => {
+    const { api } = fakeApi({ "GET /settings": settings() });
+    let fail30: (reason: unknown) => void = () => undefined;
+    vi.spyOn(api, "overview").mockImplementation(async (days) => {
+      if (days === 30) return await new Promise<never>((_, reject) => (fail30 = reject));
+      return overviewData();
+    });
+    render(Overview, { api });
+    await fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+    expect(await screen.findByText("42 reports in 7 days")).toBeInTheDocument();
+    fail30(new Error("late"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

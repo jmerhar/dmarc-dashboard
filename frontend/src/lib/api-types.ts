@@ -542,7 +542,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/senders/{key}": {
+    "/api/senders": {
         parameters: {
             query?: never;
             header?: never;
@@ -554,13 +554,13 @@ export interface paths {
          * Label Sender
          * @description Name a sender and say whether it is legitimate; a label with neither is removed.
          */
-        put: operations["label_sender_api_senders__key__put"];
+        put: operations["label_sender_api_senders_put"];
         post?: never;
         /**
          * Unlabel Sender
          * @description Forget what was decided about a sender.
          */
-        delete: operations["unlabel_sender_api_senders__key__delete"];
+        delete: operations["unlabel_sender_api_senders_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -725,7 +725,9 @@ export interface components {
     schemas: {
         /**
          * Advice
-         * @description A finding with a suggestion, in words and as a code with parameters for translation.
+         * @description A finding with a suggestion: an English sentence, and a code with its parameters.
+         *
+         *     The interface keys on the code, to choose how to show the advice, rather than on the wording.
          */
         Advice: {
             /** Code */
@@ -1314,6 +1316,8 @@ export interface components {
             mail_status: string | null;
             /** Messages */
             messages: components["schemas"]["MessageOut"][];
+            /** Password Unreadable */
+            password_unreadable: boolean;
             /** Pending */
             pending: string[];
             /** Runs */
@@ -2711,7 +2715,7 @@ export interface operations {
     domain_detail_api_domains__name__get: {
         parameters: {
             query?: {
-                /** @description Whole days back from now */
+                /** @description Whole days, ending with today */
                 days?: number;
             };
             header?: never;
@@ -2862,7 +2866,7 @@ export interface operations {
     overview_api_overview_get: {
         parameters: {
             query?: {
-                /** @description Whole days back from now */
+                /** @description Whole days, ending with today */
                 days?: number;
             };
             header?: never;
@@ -3014,13 +3018,13 @@ export interface operations {
             };
         };
     };
-    label_sender_api_senders__key__put: {
+    label_sender_api_senders_put: {
         parameters: {
-            query?: never;
-            header?: never;
-            path: {
+            query: {
                 key: string;
             };
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -3049,13 +3053,13 @@ export interface operations {
             };
         };
     };
-    unlabel_sender_api_senders__key__delete: {
+    unlabel_sender_api_senders_delete: {
         parameters: {
-            query?: never;
-            header?: never;
-            path: {
+            query: {
                 key: string;
             };
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;

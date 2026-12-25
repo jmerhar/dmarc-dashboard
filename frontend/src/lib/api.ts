@@ -3,7 +3,7 @@
  * `make openapi`), so a changed response shape fails type-checking here instead of at runtime.
  */
 
-import { ApiClient, ApiError, writeHeader } from "@jmerhar/jigkit/api";
+import { ApiClient, ApiError, NOT_AUTHENTICATED, writeHeader } from "@jmerhar/jigkit/api";
 import type { components } from "./api-types";
 import { validationMessage } from "./validation";
 
@@ -12,18 +12,15 @@ export { ApiError };
 type Schemas = components["schemas"];
 export type Me = Schemas["Me"];
 export type Passkey = Schemas["PasskeyOut"];
-export type SessionOut = Schemas["SessionOut"];
 export type Settings = Schemas["SettingsOut"];
 export type MailboxIn = Schemas["MailboxIn"];
 export type Mailbox = Schemas["MailboxOut"];
 export type ConnectionTest = Schemas["ConnectionTestOut"];
 export type AlertsIn = Schemas["AlertsIn"];
 export type Alerts = Schemas["AlertsOut"];
-export type Threshold = Schemas["ThresholdOut"];
 export type EnrichmentIn = Schemas["EnrichmentIn"];
 export type Enrichment = Schemas["EnrichmentOut"];
 export type OverviewData = Schemas["OverviewOut"];
-export type DomainCard = Schemas["DomainCard"];
 export type DayPoint = Schemas["DayPoint"];
 export type DomainData = Schemas["DomainOut"];
 export type Sender = Schemas["SenderSummary"];
@@ -31,15 +28,20 @@ export type Flag = Schemas["Flag"];
 export type Advice = Schemas["Advice"];
 export type Readiness = Schemas["DomainReadiness"];
 export type Policy = Schemas["Policy"];
-export type ReporterCoverage = Schemas["ReporterCoverage"];
+export type PolicyHistory = Schemas["PolicyHistory"];
+export type PolicyMismatch = Schemas["PolicyMismatch"];
+export type DomainCoverage = Schemas["DomainCoverage"];
+export type ForwardingReport = Schemas["ForwardingReport"];
+export type FailingSubnet = Schemas["FailingSubnet"];
+export type CountryTotal = Schemas["CountryTotal"];
+export type DkimSelector = Schemas["DkimSelector"];
+export type SubdomainTraffic = Schemas["SubdomainTraffic"];
 export type ReportPage = Schemas["ReportPage"];
-export type ReportSummary = Schemas["ReportSummary"];
 export type Report = Schemas["ReportOut"];
 export type ReportRecord = Schemas["RecordOut"];
 export type Alert = Schemas["AlertOut"];
 export type AlertCounts = Schemas["AlertCountsOut"];
 export type Fetcher = Schemas["FetcherOut"];
-export type FetchRun = Schemas["RunOut"];
 export type Label = Schemas["LabelOut"];
 export type LabelIn = Schemas["LabelIn"];
 /** Which alerts to list: open and acknowledged ones, resolved ones, or every one. */
@@ -55,8 +57,26 @@ export class Api extends ApiClient {
   /** The fetch the client uses, kept for the one answer that is text rather than JSON. */
   private readonly fetchText: typeof fetch;
 
+  /**
+   * Called whenever the API answers that the session is gone (401 `not_authenticated`), from any
+   * request, so the interface can return to its login. A failed login is refused with a code of
+   * its own and does not call it.
+   */
+  onSessionEnded: (() => void) | undefined;
+
   constructor(base = "/api", fetcher?: typeof fetch) {
-    super({ base, fetcher, writeHeader: WRITE_HEADER, invalid: validationMessage });
+    const self: { api?: Api } = {};
+    super({
+      base,
+      fetcher,
+      writeHeader: WRITE_HEADER,
+      invalid: validationMessage,
+      refused: (status, reason) => {
+        if (status === 401 && reason === NOT_AUTHENTICATED) self.api?.onSessionEnded?.();
+        return undefined;
+      },
+    });
+    self.api = this;
     this.fetchText = fetcher ?? ((...args) => fetch(...args));
   }
 
@@ -116,6 +136,7 @@ export class Api extends ApiClient {
       } catch {
         // Not JSON: keep the status.
       }
+      if (response.status === 401 && reason === NOT_AUTHENTICATED) this.onSessionEnded?.();
       throw new ApiError(response.status, reason);
     }
     return response.text();
@@ -132,9 +153,10 @@ export class Api extends ApiClient {
   requestWork = (kind: WorkKind) => this.request<void>("POST", "/fetcher/requests", { kind });
 
   /**
-   * Label a sender. Its key holds colons and slashes (`net:192.0.2.0/24`), so it travels as one
-   * encoded segment, which the server decodes before matching its `{key:path}` route.
+   * Label a sender. Its key holds colons and slashes (`net:192.0.2.0/24`), so it travels in the
+   * query string, where a proxy that refuses encoded slashes in a path lets it through.
    */
-  labelSender = (key: string, body: LabelIn) => this.request<Label>("PUT", `/senders/${encodeURIComponent(key)}`, body);
-  unlabelSender = (key: string) => this.request<void>("DELETE", `/senders/${encodeURIComponent(key)}`);
+  labelSender = (key: string, body: LabelIn) => this.request<Label>("PUT", "/senders", body, { key });
+  /** Forget a sender's label; its key travels as {@link labelSender}'s does. */
+  unlabelSender = (key: string) => this.request<void>("DELETE", "/senders", undefined, { key });
 }

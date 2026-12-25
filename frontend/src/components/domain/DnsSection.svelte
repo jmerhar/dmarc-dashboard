@@ -33,7 +33,7 @@
 <Section title="DNS" count={problems || undefined}>
   <div class="section-actions">
     {#if dns}<small>Checked {moment(dns.checked_at)}</small>{:else}<span class="muted">Not checked yet.</span>{/if}
-    <WorkButton {api} kind="dns" secondary />
+    <WorkButton {api} kind="dns" secondary settled={dns?.checked_at ?? null} />
   </div>
   {#if result}
     {#if findings.length > 0}
@@ -61,13 +61,13 @@
         <dd><code>{record ?? "none"}</code></dd>
       {/each}
       <dt>MX</dt>
-      <dd>{#each result.mx ?? [] as host (host)}<code>{host}</code><br />{:else}<code>none</code>{/each}</dd>
+      <dd>{#each result.mx ?? [] as host, index (index)}<code>{host}</code><br />{:else}<code>none</code>{/each}</dd>
       <dt>MTA-STS</dt>
       <dd><code>{result.mta_sts ?? "none"}</code></dd>
       <dt>TLS-RPT</dt>
       <dd><code>{result.tls_rpt ?? "none"}</code></dd>
     </dl>
-    {#each failures as failure (failure)}
+    {#each failures as failure, index (index)}
       <p class="muted">{failure}</p>
     {/each}
     {#if changes.length > 0}

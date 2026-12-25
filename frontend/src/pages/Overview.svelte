@@ -12,8 +12,9 @@
   import WorkButton from "../components/WorkButton.svelte";
   import type { Api, Mailbox, OverviewData } from "../lib/api";
   import { errorMessage } from "../lib/errors";
-  import { count, counted, moment, rate } from "../lib/format";
+  import { count, counted, day, rate, reportDayOf } from "../lib/format";
   import { alertKind, policyStatus, readinessStatus } from "../lib/labels";
+  import { latest } from "../lib/latest";
   import { live } from "../lib/live";
   import { chosenPeriod } from "../lib/period";
   import { routeHref } from "../lib/routes";
@@ -22,23 +23,28 @@
 
   let days = $state(chosenPeriod());
   let data = $state<OverviewData | null>(null);
+  /** The period `data` covers, which trails `days` until the newly chosen period's data arrives. */
+  let shownDays = $state(0);
   let mailbox = $state<Mailbox | null>(null);
   let loading = $state(false);
   let error = $state("");
+  const requests = latest();
 
   async function load(): Promise<void> {
+    const current = requests.next();
     loading = true;
     const asked = days;
     try {
       const [overview, settings] = await Promise.all([api.overview(asked), api.settings()]);
-      if (asked !== days) return;
+      if (!current()) return;
       data = overview;
+      shownDays = asked;
       mailbox = settings.mailbox;
       error = "";
     } catch (failure) {
-      error = errorMessage(failure);
+      if (current()) error = errorMessage(failure);
     } finally {
-      loading = false;
+      if (current()) loading = false;
     }
   }
 
@@ -65,7 +71,7 @@
   const alertsHref = routeHref({ page: "alerts" });
 </script>
 
-<h1>Overview</h1>
+<h1 tabindex="-1">Overview</h1>
 {#if mailbox}<MailboxBanner {mailbox} />{/if}
 <PeriodPicker bind:days onchange={() => void load()} />
 {#if error}<p role="alert">{error}</p>{/if}
@@ -75,7 +81,7 @@
     <h2>No reports yet</h2>
     {#if mailbox?.configured}
       <p>The fetcher checks the mailbox every {counted(mailbox.fetch_interval_minutes, "minute")}.</p>
-      <div class="actions"><WorkButton {api} kind="fetch" /></div>
+      <div class="actions"><WorkButton {api} kind="fetch" settled={mailbox.checked_at} /></div>
     {/if}
     <p class="muted">
       Reports from before can be imported from an archive:
@@ -88,7 +94,7 @@
       <div class="kpi">
         <span class="kpi-label">Messages</span>
         <span class="kpi-value">{count(data.messages)}</span>
-        <span class="kpi-foot">{counted(data.reports, "report")} in {days} days</span>
+        <span class="kpi-foot">{counted(data.reports, "report")} in {counted(shownDays, "day")}</span>
       </div>
       <div class="kpi">
         <span class="kpi-label">DMARC pass rate</span>
@@ -111,7 +117,7 @@
         <article class="card domain-card" aria-labelledby="domain-{domain.name}">
           <h2 id="domain-{domain.name}"><a href={routeHref({ page: "domain", name: domain.name })}>{domain.name}</a></h2>
           <div class="badges">
-            <StatusBadge status={policyStatus(domain.policy_status)} prefix="Policy:" />
+            <StatusBadge status={policyStatus(domain.policy_status, domain.pct)} prefix="Policy:" />
             <StatusBadge status={readinessStatus(domain.readiness)} prefix="Readiness:" />
           </div>
           <dl class="figures">
@@ -125,7 +131,7 @@
           </dl>
           <DailyChart days={domain.days} label="Daily messages for {domain.name}" lastReportDay={domain.last_report_day} compact />
           <p class="muted small">
-            {domain.last_report_end ? `Last report up to ${moment(domain.last_report_end)}` : "No report yet"}
+            {domain.last_report_end ? `Last report up to ${day(reportDayOf(domain.last_report_end))}` : "No report yet"}
           </p>
         </article>
       {/each}

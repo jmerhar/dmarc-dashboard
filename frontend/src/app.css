@@ -33,6 +33,17 @@
   text-align: center;
 }
 
+/* Why the login form is back, just above it at its width. */
+.session-ended {
+  max-width: 24rem;
+  margin: 3rem auto -2rem;
+}
+
+/* A page's heading takes the focus when the page opens, for a screen reader to start from. */
+h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
 /* Settings and the setup wizard: forms read best at a measure, not the page's full width. */
 main > section,
 .wizard {
@@ -314,13 +325,18 @@ main > section,
   min-width: 0;
 }
 
+/*
+ * The frame does not clip, so a day's tooltip can reach past a chart as short as an overview
+ * card's; the chart itself never grows wider than the frame while its width is measured again.
+ */
 .chart-frame {
   position: relative;
-  overflow: hidden;
 }
 
 .chart-frame svg {
   display: block;
+  max-width: 100%;
+  height: auto;
   touch-action: pan-y;
 }
 
@@ -522,6 +538,27 @@ main > section,
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/*
+ * Text from reports and DNS can hold long unbroken runs, such as a DKIM key in a finding or an
+ * alert's title, which break anywhere rather than widen the page. Tables keep their words whole
+ * and scroll sideways in their own frame instead.
+ */
+.items li,
+.alert-list h2,
+.fold-body,
+.advice,
+.alert {
+  overflow-wrap: anywhere;
+}
+
+.fold-body table {
+  overflow-wrap: normal;
+}
+
+.fold-body table .advice {
+  overflow-wrap: anywhere;
 }
 
 .records {

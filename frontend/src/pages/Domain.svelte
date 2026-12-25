@@ -21,8 +21,9 @@
   import StatusBadge from "../components/StatusBadge.svelte";
   import { ApiError, type Api, type DomainData } from "../lib/api";
   import { errorMessage } from "../lib/errors";
-  import { count, rate } from "../lib/format";
+  import { count, counted, rate } from "../lib/format";
   import { policyStatus, readinessStatus } from "../lib/labels";
+  import { latest } from "../lib/latest";
   import { live } from "../lib/live";
   import { chosenPeriod } from "../lib/period";
   import { routeHref } from "../lib/routes";
@@ -35,19 +36,23 @@
   let error = $state("");
   let missing = $state(false);
 
+  const requests = latest();
+
   async function load(): Promise<void> {
+    const current = requests.next();
     loading = true;
-    const asked = days;
     try {
-      const answer = await api.domain(name, asked);
-      if (asked !== days) return;
+      const answer = await api.domain(name, days);
+      if (!current()) return;
       data = answer;
+      missing = false;
       error = "";
     } catch (failure) {
+      if (!current()) return;
       if (failure instanceof ApiError && failure.status === 404) missing = true;
       else error = errorMessage(failure);
     } finally {
-      loading = false;
+      if (current()) loading = false;
     }
   }
 
@@ -77,7 +82,7 @@
 </script>
 
 <p class="crumbs"><a href={routeHref({ page: "overview" })}>Overview</a> / {name}</p>
-<h1>{name}</h1>
+<h1 tabindex="-1">{name}</h1>
 
 {#if missing}
   <p role="alert">No reports have arrived for {name}.</p>
@@ -91,7 +96,7 @@
   {/if}
   {#if data}
     <div class="badges">
-      <StatusBadge status={policyStatus(policy?.status)} prefix="Policy:" />
+      <StatusBadge status={policyStatus(policy?.status, policy?.pct)} prefix="Policy:" />
       <StatusBadge status={readinessStatus(data.readiness?.verdict)} prefix="Readiness:" />
       {#if policy}<code>p={policy.p} sp={policy.sp} pct={policy.pct}</code>{/if}
       <a href={routeHref({ page: "reports", domain: data.name })}>Its reports</a>
@@ -120,7 +125,7 @@
         <div class="kpi">
           <span class="kpi-label">Reports</span>
           <span class="kpi-value">{count(data.core.overview.reports)}</span>
-          <span class="kpi-foot">from {count(data.core.overview.reporters.length)} reporters</span>
+          <span class="kpi-foot">from {counted(data.core.overview.reporters.length, "reporter")}</span>
         </div>
       </div>
 

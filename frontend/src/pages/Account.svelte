@@ -63,7 +63,7 @@
   });
 </script>
 
-<h1>Account</h1>
+<h1 tabindex="-1">Account</h1>
 {#if error}<p role="alert">{error}</p>{/if}
 {#if notice}<p role="status">{notice}</p>{/if}
 

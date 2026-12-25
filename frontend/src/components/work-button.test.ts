@@ -26,3 +26,28 @@ describe("WorkButton", () => {
     expect(screen.getByRole("button", { name: "Check DNS now" })).toBeEnabled();
   });
 });
+
+describe("WorkButton, once the work is done", () => {
+  it("can be pressed again once the fetcher no longer lists the request as waiting", async () => {
+    const { api } = fakeApi({ "POST /fetcher/requests": { status: 202, body: null } });
+    const { rerender } = render(WorkButton, { api, kind: "fetch", pending: false });
+    await fireEvent.click(screen.getByRole("button", { name: "Fetch now" }));
+    expect(await screen.findByRole("button", { name: "Fetch requested" })).toBeDisabled();
+    await rerender({ pending: true });
+    expect(screen.getByRole("button", { name: "Fetch requested" })).toBeDisabled();
+    await rerender({ pending: false });
+    expect(screen.getByRole("button", { name: "Fetch now" })).toBeEnabled();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("can be pressed again once the work it asked for is seen done", async () => {
+    const { api } = fakeApi({ "POST /fetcher/requests": { status: 202, body: null } });
+    const { rerender } = render(WorkButton, { api, kind: "dns", settled: "2026-07-06T03:00:00Z" });
+    await fireEvent.click(screen.getByRole("button", { name: "Check DNS now" }));
+    expect(await screen.findByRole("button", { name: "DNS check requested" })).toBeDisabled();
+    await rerender({ settled: "2026-07-06T03:00:00Z" });
+    expect(screen.getByRole("button", { name: "DNS check requested" })).toBeDisabled();
+    await rerender({ settled: "2026-07-06T14:20:00Z" });
+    expect(screen.getByRole("button", { name: "Check DNS now" })).toBeEnabled();
+  });
+});

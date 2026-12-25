@@ -256,7 +256,7 @@ describe("the dashboard's pages", () => {
 
   it("keeps the count on the tab when counting fails", async () => {
     let fail = false;
-    const { api } = fakeApi({
+    const { api, calls } = fakeApi({
       ...answers(),
       "GET /alerts/counts": () => (fail ? refuse(500, "boom") : alertCounts(3)),
       "POST /alerts/1/acknowledge": () => {
@@ -271,6 +271,91 @@ describe("the dashboard's pages", () => {
     await fireEvent.click(tab);
     await fireEvent.click((await screen.findAllByRole("button", { name: "Acknowledge" }))[0]!);
     await waitFor(() => expect(screen.getAllByText("Acknowledged").length).toBeGreaterThan(1));
-    expect(tab).toHaveTextContent("3");
+    const acknowledged = calls.findIndex((call) => call.method === "POST");
+    await waitFor(() => expect(calls.slice(acknowledged).some((call) => call.path === "/alerts/counts")).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByRole("link", { name: /^Alerts/ })).toHaveTextContent("3");
+  });
+
+  it("names the page in the document's title and puts the focus on its heading as it opens", async () => {
+    const { api } = fakeApi(answers());
+    render(App, { api, authenticator: fakeAuthenticator() });
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    await waitFor(() => expect(document.title).toBe("Overview · DMARC Dashboard"));
+
+    location.hash = "#/domains/example.com";
+    const heading = await screen.findByRole("heading", { level: 1, name: "example.com" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(document.title).toBe("example.com · DMARC Dashboard");
+
+    location.hash = "#/reports/7";
+    await waitFor(() => expect(document.title).toBe("Report 7 · DMARC Dashboard"));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
+    expect(await screen.findByRole("heading", { level: 1, name: "google.com on example.com" })).toHaveFocus();
+  });
+
+  it("keeps the reports' filters in the address, and the focus on the filter as they change", async () => {
+    const { api, calls } = fakeApi(answers());
+    location.hash = "#/reports?reporter=Yahoo&page=2";
+    render(App, { api, authenticator: fakeAuthenticator() });
+    const heading = await screen.findByRole("heading", { level: 1, name: "Reports" });
+    const reports = () => calls.filter((call) => call.path === "/reports");
+    await waitFor(() => expect(reports().at(-1)!.query).toEqual({ reporter: "Yahoo", page: "2", per_page: "50" }));
+
+    const domain = await screen.findByLabelText("Domain");
+    await screen.findByRole("option", { name: "example.com" });
+    domain.focus();
+    await fireEvent.change(domain, { target: { value: "example.com" } });
+    await waitFor(() => expect(location.hash).toBe("#/reports?domain=example.com&reporter=Yahoo"));
+    await waitFor(() => expect(reports().at(-1)!.query).toEqual({ domain: "example.com", reporter: "Yahoo", page: "1", per_page: "50" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Reports" })).toBe(heading);
+    expect(domain).toHaveFocus();
+  });
+
+  it("returns to the login form when the session ends, and stops asking for data", async () => {
+    let session = true;
+    const gone = refuse(401, "not_authenticated");
+    const { api, calls } = fakeApi({
+      ...answers(),
+      "GET /auth/me": () => (session ? ME : gone),
+      "GET /domains/example.com": () => (session ? domainData() : gone),
+      "GET /alerts/counts": () => (session ? alertCounts(2) : gone),
+      "POST /auth/login": () => {
+        session = true;
+        return ME;
+      },
+    });
+    render(App, { api, authenticator: fakeAuthenticator() });
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+
+    session = false;
+    location.hash = "#/domains/example.com";
+    expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Your session ended; log in again.");
+    expect(document.title).toBe("Log in · DMARC Dashboard");
+    const asked = calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls).toHaveLength(asked);
+
+    await fill("Username", "ana");
+    await fill("Password", "correct horse battery");
+    await fireEvent.submit(screen.getByRole("button", { name: "Log in" }).closest("form")!);
+    expect(await screen.findByRole("heading", { level: 1, name: "example.com" })).toBeInTheDocument();
+    expect(screen.queryByText("Your session ended; log in again.")).not.toBeInTheDocument();
+  });
+
+  it("stays on the login form without the notice when a login is refused", async () => {
+    const { api } = fakeApi({
+      "GET /setup": { required: false },
+      "GET /auth/me": refuse(401, "not_authenticated"),
+      "POST /auth/login": refuse(401, "invalid_login"),
+    });
+    render(App, { api, authenticator: fakeAuthenticator() });
+    await screen.findByRole("heading", { name: "Log in" });
+    await fill("Username", "ana");
+    await fill("Password", "wrong password");
+    await fireEvent.submit(screen.getByRole("button", { name: "Log in" }).closest("form")!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("That username and password do not match.");
+    expect(screen.queryByText("Your session ended; log in again.")).not.toBeInTheDocument();
   });
 });

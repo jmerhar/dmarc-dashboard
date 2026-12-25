@@ -2,7 +2,7 @@
   "components": {
     "schemas": {
       "Advice": {
-        "description": "A finding with a suggestion, in words and as a code with parameters for translation.",
+        "description": "A finding with a suggestion: an English sentence, and a code with its parameters.\n\nThe interface keys on the code, to choose how to show the advice, rather than on the wording.",
         "properties": {
           "code": {
             "title": "Code",
@@ -1604,6 +1604,10 @@
             "title": "Messages",
             "type": "array"
           },
+          "password_unreadable": {
+            "title": "Password Unreadable",
+            "type": "boolean"
+          },
           "pending": {
             "items": {
               "type": "string"
@@ -1621,6 +1625,7 @@
         },
         "required": [
           "configured",
+          "password_unreadable",
           "mail_status",
           "mail_error",
           "mail_checked_at",
@@ -4653,13 +4658,13 @@
             }
           },
           {
-            "description": "Whole days back from now",
+            "description": "Whole days, ending with today",
             "in": "query",
             "name": "days",
             "required": false,
             "schema": {
               "default": 30,
-              "description": "Whole days back from now",
+              "description": "Whole days, ending with today",
               "maximum": 3660,
               "minimum": 1,
               "title": "Days",
@@ -4846,13 +4851,13 @@
         "operationId": "overview_api_overview_get",
         "parameters": [
           {
-            "description": "Whole days back from now",
+            "description": "Whole days, ending with today",
             "in": "query",
             "name": "days",
             "required": false,
             "schema": {
               "default": 30,
-              "description": "Whole days back from now",
+              "description": "Whole days, ending with today",
               "maximum": 3660,
               "minimum": 1,
               "title": "Days",
@@ -5092,13 +5097,13 @@
         ]
       }
     },
-    "/api/senders/{key}": {
+    "/api/senders": {
       "delete": {
         "description": "Forget what was decided about a sender.",
-        "operationId": "unlabel_sender_api_senders__key__delete",
+        "operationId": "unlabel_sender_api_senders_delete",
         "parameters": [
           {
-            "in": "path",
+            "in": "query",
             "name": "key",
             "required": true,
             "schema": {
@@ -5131,10 +5136,10 @@
       },
       "put": {
         "description": "Name a sender and say whether it is legitimate; a label with neither is removed.",
-        "operationId": "label_sender_api_senders__key__put",
+        "operationId": "label_sender_api_senders_put",
         "parameters": [
           {
-            "in": "path",
+            "in": "query",
             "name": "key",
             "required": true,
             "schema": {

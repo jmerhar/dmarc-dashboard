@@ -5,12 +5,12 @@
   one that reports most days), and when it last reported.
 -->
 <script lang="ts">
-  import type { components } from "../../lib/api-types";
-  import { count, dayRange, moment, rate } from "../../lib/format";
+  import type { DomainCoverage } from "../../lib/api";
+  import { count, counted, day, dayRange, rate, reportDayOf } from "../../lib/format";
   import Section from "../Section.svelte";
   import ShowMore from "../ShowMore.svelte";
 
-  let { coverage }: { coverage: components["schemas"]["DomainCoverage"] | null } = $props();
+  let { coverage }: { coverage: DomainCoverage | null } = $props();
 
   const reporters = $derived(coverage?.reporters ?? []);
 </script>
@@ -42,13 +42,13 @@
                   <td class="num">{rate(reporter.regularity)}</td>
                   <td>
                     {#each reporter.gaps as gap (gap.first)}
-                      <span class="nowrap">{dayRange(gap.first, gap.last)} ({gap.days} {gap.days === 1 ? "day" : "days"})</span><br />
+                      <span class="nowrap">{dayRange(gap.first, gap.last)} ({counted(gap.days, "day")})</span><br />
                     {:else}
                       –
                     {/each}
-                    {#if reporter.overlaps.length > 0}<small>{reporter.overlaps.length} overlapping reports</small>{/if}
+                    {#if reporter.overlaps.length > 0}<small>{counted(reporter.overlaps.length, "overlapping report")}</small>{/if}
                   </td>
-                  <td class="nowrap">{moment(reporter.last_end)}</td>
+                  <td class="nowrap">{day(reportDayOf(reporter.last_end))}</td>
                 </tr>
               {/each}
             </tbody>

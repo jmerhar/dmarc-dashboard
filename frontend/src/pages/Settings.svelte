@@ -44,7 +44,7 @@
   }
 </script>
 
-<h1>Settings</h1>
+<h1 tabindex="-1">Settings</h1>
 {#if error}<p role="alert">{error}</p>{/if}
 
 {#if settings}

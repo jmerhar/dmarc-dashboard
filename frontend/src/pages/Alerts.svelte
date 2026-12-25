@@ -11,6 +11,7 @@
   import { errorMessage } from "../lib/errors";
   import { moment } from "../lib/format";
   import { alertKind, alertState } from "../lib/labels";
+  import { latest } from "../lib/latest";
   import { live } from "../lib/live";
   import { routeHref } from "../lib/routes";
 
@@ -30,18 +31,20 @@
   let actionError = $state("");
   let busy = $state<number | null>(null);
 
+  const requests = latest();
+
   async function load(): Promise<void> {
+    const current = requests.next();
     loading = true;
-    const asked = show;
     try {
-      const answer = await api.alerts(asked);
-      if (asked !== show) return;
+      const answer = await api.alerts(show);
+      if (!current()) return;
       alerts = answer;
       error = "";
     } catch (failure) {
-      error = errorMessage(failure);
+      if (current()) error = errorMessage(failure);
     } finally {
-      loading = false;
+      if (current()) loading = false;
     }
   }
 
@@ -57,6 +60,9 @@
     actionError = "";
     try {
       const changed = await (acknowledge ? api.acknowledge(alert.id) : api.unacknowledge(alert.id));
+      // A refresh still under way was asked before the acknowledgement, so its list must not replace it.
+      requests.next();
+      loading = false;
       alerts = alerts!.map((one) => (one.id === changed.id ? changed : one));
       onChanged?.();
     } catch (failure) {
@@ -67,7 +73,7 @@
   }
 </script>
 
-<h1>Alerts</h1>
+<h1 tabindex="-1">Alerts</h1>
 <div class="segmented tabs-row" role="group" aria-label="Which alerts">
   {#each TABS as tab (tab.show)}
     <button type="button" class="secondary" aria-pressed={show === tab.show} onclick={() => pick(tab.show)}>{tab.label}</button>

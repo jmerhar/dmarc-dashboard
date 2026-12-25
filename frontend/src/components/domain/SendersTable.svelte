@@ -5,6 +5,7 @@
   domain's own, not, or undecided; the change shows at once and is undone if the server refuses it.
 -->
 <script lang="ts">
+  import { tick, untrack } from "svelte";
   import type { Api, Sender } from "../../lib/api";
   import { errorMessage } from "../../lib/errors";
   import { count, country, rate } from "../../lib/format";
@@ -19,36 +20,75 @@
   /** A sender's label as last decided here, shown until the server's own figures arrive. */
   type Label = { label_name: string | null; legitimate: boolean | null };
 
-  const overrides = $state<Record<string, Label>>({});
+  /**
+   * A label decided here: `save` numbers it among the saves, so that only the latest save of a
+   * sender can undo it, and `saved` says the server took it, so fresh figures can replace it.
+   */
+  type Override = Label & { save: number; saved: boolean };
+
+  const overrides = $state<Record<string, Override>>({});
+  let saves = 0;
   let editing = $state<string | null>(null);
   let name = $state("");
   let verdict = $state<"" | "yes" | "no">("");
   let error = $state("");
+  /** The button that opened the editor, which takes the focus back when it closes. */
+  let opener: HTMLElement | null = null;
+  let nameInput = $state<HTMLInputElement | null>(null);
+
+  // Fresh figures from the server carry every label it has saved, so those decided here give way.
+  $effect.pre(() => {
+    void senders;
+    untrack(() => {
+      for (const [key, override] of Object.entries(overrides)) if (override.saved) delete overrides[key];
+    });
+  });
+
+  // The editor's name field takes the focus as it opens.
+  $effect(() => {
+    nameInput?.focus();
+  });
 
   const label = (sender: Sender): Label => overrides[sender.key] ?? sender;
   const shownName = (sender: Sender) => label(sender).label_name || sender.guessed_name;
   const share = (part: number, whole: number) => rate(whole ? part / whole : null);
 
-  function edit(sender: Sender): void {
+  function edit(sender: Sender, event: MouseEvent): void {
     const current = label(sender);
+    opener = event.currentTarget as HTMLElement;
     editing = sender.key;
     name = current.label_name ?? "";
     verdict = current.legitimate === null ? "" : current.legitimate ? "yes" : "no";
     error = "";
   }
 
-  /** Show `next` at once, send it, and put the sender back as it was if the server refuses. */
+  /** Close the editor, putting the focus back on the button that opened it. */
+  async function close(): Promise<void> {
+    editing = null;
+    await tick();
+    opener?.focus();
+  }
+
+  /**
+   * Show `next` at once, send it, and put the sender back as it was if the server refuses, unless
+   * a later save of the same sender has been made since.
+   */
   async function apply(sender: Sender, next: Label, send: () => Promise<unknown>): Promise<void> {
     const before = overrides[sender.key];
-    overrides[sender.key] = next;
-    editing = null;
+    const save = ++saves;
+    overrides[sender.key] = { ...next, save, saved: false };
     error = "";
+    void close();
     try {
       await send();
+      const now = overrides[sender.key];
+      if (now?.save === save) now.saved = true;
       onChanged?.();
     } catch (failure) {
-      if (before) overrides[sender.key] = before;
-      else delete overrides[sender.key];
+      if (overrides[sender.key]?.save === save) {
+        if (before?.saved) overrides[sender.key] = before;
+        else delete overrides[sender.key];
+      }
       error = `The label for ${sender.guessed_name} was not saved: ${errorMessage(failure)}`;
     }
   }
@@ -95,7 +135,7 @@
                         class="tag warn">Not legitimate</span
                       >{/if}
                     <br /><small>{sender.via}</small>
-                    <br /><button type="button" class="link" onclick={() => edit(sender)} aria-label="Label {shownName(sender)}">Label</button>
+                    <br /><button type="button" class="link" onclick={(event) => edit(sender, event)} aria-label="Label {shownName(sender)}">Label</button>
                   </th>
                   <td>{senderKind(sender.kind)}</td>
                   <td class="num">{count(sender.messages)}</td>
@@ -104,14 +144,14 @@
                   <td class="num nowrap">{share(sender.spf_aligned, sender.messages)} / {share(sender.spf_authenticated, sender.messages)}</td>
                   <td>{sender.countries.slice(0, 3).map(country).join(", ")}{sender.countries.length > 3 ? ` +${sender.countries.length - 3}` : ""}</td>
                   <td class="advice">
-                    {#each sender.advice as advice (advice.code)}<p>{advice.message}</p>{/each}
+                    {#each sender.advice as advice, index (index)}<p>{advice.message}</p>{/each}
                   </td>
                 </tr>
                 {#if editing === sender.key}
                   <tr class="editor">
                     <td colspan="8">
                       <form onsubmit={(event) => save(event, sender)} class="field-row">
-                        <label>Name<input bind:value={name} placeholder={sender.guessed_name} maxlength="200" /></label>
+                        <label>Name<input bind:value={name} bind:this={nameInput} placeholder={sender.guessed_name} maxlength="200" /></label>
                         <label>
                           Its mail is
                           <select bind:value={verdict}>
@@ -122,7 +162,7 @@
                         </label>
                         <div class="actions">
                           <button type="submit">Save</button>
-                          <button type="button" class="secondary" onclick={() => (editing = null)}>Cancel</button>
+                          <button type="button" class="secondary" onclick={() => void close()}>Cancel</button>
                           {#if current.label_name !== null || current.legitimate !== null}
                             <button type="button" class="secondary" onclick={() => forget(sender)}>Forget the label</button>
                           {/if}

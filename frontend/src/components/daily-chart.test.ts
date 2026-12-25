@@ -81,7 +81,7 @@ describe("DailyChart", () => {
     expect(container.querySelectorAll("path.fail")).toHaveLength(0);
     expect(screen.getByText("50K")).toBeInTheDocument();
     await fireEvent.keyDown(chart(), { key: "Home" });
-    expect(screen.getByRole("status")).toHaveTextContent(/^1 Jan 2026 – \d+ Jan 2026/);
+    expect(screen.getByRole("status")).toHaveTextContent(/^1–\d+ Jan 2026/);
   });
 
   it("draws a small chart for a card, with its summary and no table", () => {

@@ -19,6 +19,7 @@ describe("Report", () => {
     expect(screen.getByText("noreply-dmarc-support@google.com")).toBeInTheDocument();
     expect(screen.getByText("https://support.google.com")).toBeInTheDocument();
     expect(screen.getByText("1,200, 91.7% passed DMARC")).toBeInTheDocument();
+    expect(screen.getByText("Period").nextElementSibling).toHaveTextContent(/^5 Jul 2026$/);
     expect(screen.getByText("One record was cut short.")).toBeInTheDocument();
     const policy = within(screen.getByRole("region", { name: "The policy the receiver saw" }));
     expect(policy.getByText("p").nextElementSibling).toHaveTextContent("reject");
@@ -66,5 +67,16 @@ describe("Report", () => {
   it("says why the report could not be read", async () => {
     page({ "GET /reports/7": refuse(404, "not_found") });
     expect(await screen.findByRole("alert")).toHaveTextContent("That is no longer here.");
+  });
+
+  it("writes a report of several days as the run of UTC days it covers", async () => {
+    page({ "GET /reports/7": report({ begin: "2026-07-05T00:00:00Z", end: "2026-07-07T00:00:00Z" }) });
+    await screen.findByRole("heading", { name: "google.com on example.com" });
+    expect(screen.getByText("Period").nextElementSibling).toHaveTextContent(/^5–6 Jul 2026$/);
+  });
+
+  it("names its records' heading with the count after a comma", async () => {
+    page();
+    expect(await screen.findByRole("heading", { name: "Records, 2" })).toBeInTheDocument();
   });
 });

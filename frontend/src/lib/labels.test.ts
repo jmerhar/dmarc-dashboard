@@ -17,6 +17,12 @@ describe("labels", () => {
   it("names each state with a tone, and anything unknown neutrally", () => {
     expect(policyStatus("enforcing")).toEqual({ label: "Enforcing", tone: "good" });
     expect(policyStatus(null)).toEqual({ label: "No policy seen", tone: "neutral" });
+    expect(policyStatus("enforcing", 100)).toEqual({ label: "Enforcing", tone: "good" });
+    expect(policyStatus("enforcing", null)).toEqual({ label: "Enforcing", tone: "good" });
+    expect(policyStatus("enforcing", 50)).toEqual({ label: "Enforcing pct=50", tone: "warn" });
+    expect(policyStatus("partial", 20)).toEqual({ label: "Partly enforcing pct=20", tone: "warn" });
+    expect(policyStatus("not_enforcing", 0)).toEqual({ label: "Not enforcing", tone: "bad" });
+    expect(policyStatus(null, 50)).toEqual({ label: "No policy seen", tone: "neutral" });
     expect(readinessStatus("almost").tone).toBe("warn");
     expect(readinessStatus(undefined).label).toBe("No readiness yet");
     expect(alertKind("suspicious").label).toBe("Suspicious");

@@ -4,18 +4,14 @@
   publishes in DNS now.
 -->
 <script lang="ts">
-  import type { components } from "../../lib/api-types";
-  import { moment } from "../../lib/format";
+  import type { Policy, PolicyHistory, PolicyMismatch } from "../../lib/api";
+  import { utcDay } from "../../lib/format";
   import Section from "../Section.svelte";
 
-  type Schemas = components["schemas"];
-  let {
-    history,
-    mismatch,
-  }: { history: readonly Schemas["PolicyHistory"][]; mismatch: Schemas["PolicyMismatch"] | null } = $props();
+  let { history, mismatch }: { history: readonly PolicyHistory[]; mismatch: PolicyMismatch | null } = $props();
 
   const changes = $derived(history.flatMap((entry) => entry.changes));
-  const policyText = (policy: Schemas["Policy"]) =>
+  const policyText = (policy: Policy) =>
     `p=${policy.p} sp=${policy.sp} np=${policy.np} pct=${policy.pct} adkim=${policy.adkim} aspf=${policy.aspf}`;
 </script>
 
@@ -40,7 +36,7 @@
         <dt>Reported</dt>
         <dd>
           <code>{policyText(mismatch.reported)}</code>
-          {#if mismatch.reporter && mismatch.reported_at}<small>by {mismatch.reporter}, {moment(mismatch.reported_at)}</small>{/if}
+          {#if mismatch.reporter && mismatch.reported_at}<small>by {mismatch.reporter}, {utcDay(mismatch.reported_at)}</small>{/if}
         </dd>
       {/if}
     </dl>
@@ -53,9 +49,9 @@
           <tr><th scope="col">Since</th><th scope="col">Policy</th><th scope="col">Reported by</th></tr>
         </thead>
         <tbody>
-          {#each changes as change (change.since + change.signature)}
+          {#each changes as change, index (index)}
             <tr>
-              <th scope="row" class="nowrap">{moment(change.since)}</th>
+              <th scope="row" class="nowrap">{utcDay(change.since)}</th>
               <td><code>{policyText(change)}</code></td>
               <td>{change.reporter}</td>
             </tr>

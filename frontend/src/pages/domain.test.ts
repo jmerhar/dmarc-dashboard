@@ -28,7 +28,7 @@ describe("Domain", () => {
     expect(screen.getByRole("link", { name: "Its reports" })).toHaveAttribute("href", "#/reports?domain=example.com");
     expect(screen.getByText("90.0%", { selector: ".kpi-value" })).toBeInTheDocument();
     expect(screen.getByText("12 with nothing authenticated")).toBeInTheDocument();
-    expect(screen.getByText("from 1 reporters")).toBeInTheDocument();
+    expect(screen.getByText("from 1 reporter")).toBeInTheDocument();
     expect(region("Messages per day").getByRole("img", { name: /^Daily messages for example\.com/ })).toBeInTheDocument();
     expect(calls[0]).toMatchObject({ path: "/domains/example.com", query: { days: "30" } });
   });
@@ -164,9 +164,11 @@ describe("Domain", () => {
     const google = coverage.getByRole("rowheader", { name: /google\.com/ }).closest("tr")!;
     expect(google).toHaveTextContent("daily");
     expect(google).toHaveTextContent("90.0%");
-    expect(google).toHaveTextContent("10 Jun 2026 – 12 Jun 2026 (3 days)");
+    expect(google).toHaveTextContent("10–12 Jun 2026 (3 days)");
     expect(google).toHaveTextContent("20 Jun 2026 (1 day)");
-    expect(google).toHaveTextContent("1 overlapping reports");
+    expect(google).toHaveTextContent("1 overlapping report");
+    expect(google).not.toHaveTextContent("1 overlapping reports");
+    expect(google).toHaveTextContent(/report5 Jul 2026$/);
     expect(coverage.getByRole("rowheader", { name: "Yahoo" }).closest("tr")).toHaveTextContent("–");
 
     const selectors = region("DKIM selectors");
@@ -210,7 +212,7 @@ describe("Domain", () => {
   });
 
   it("reloads after a sender is labelled", async () => {
-    const calls = page({ "PUT /senders/esp:brevo": { key: "esp:brevo", name: null, legitimate: true } });
+    const calls = page({ "PUT /senders": { key: "esp:brevo", name: null, legitimate: true } });
     await screen.findByText("Partly enforcing");
     await fireEvent.click(screen.getByRole("button", { name: "Label Brevo" }));
     await fireEvent.change(screen.getByLabelText("Its mail is"), { target: { value: "yes" } });
@@ -279,5 +281,80 @@ describe("Domain", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Ignore this domain" }));
     await fireEvent.click(screen.getByRole("button", { name: "Ignore example.com" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong (boom).");
+  });
+
+  it("shows rows that share what other rows are told apart by", async () => {
+    const data = domainData();
+    const [source] = data.forwarding.sources;
+    const [first, second] = data.core.policy_history[0]!.changes;
+    const at = "2026-07-06T00:00:00Z";
+    const [brevo] = data.senders;
+    const advice = { code: "spf_only", message: "SPF aligns but no DKIM signature aligns.", params: {} };
+    const [selector] = data.selectors;
+    page({
+      "GET /domains/example.com": {
+        ...data,
+        forwarding: { ...data.forwarding, sources: [source!, { ...source!, sender_key: "forwarder:microsoft", sender_name: "Forwarded by Microsoft" }] },
+        core: {
+          ...data.core,
+          policy_history: [
+            { ...data.core.policy_history[0]!, changes: [{ ...first!, since: at, signature: "x" }, { ...second!, since: at, signature: "y" }, { ...first!, since: at, signature: "x" }] },
+          ],
+        },
+        senders: [{ ...brevo!, advice: [advice, { ...advice, message: "SPF aligns for news.example.com but no DKIM signature does." }] }],
+        selectors: [{ ...selector!, selector: null }, { ...selector!, selector: "null" }],
+        dns: { ...data.dns!, result: { ...data.dns!.result!, mx: ["mx.example.com", "mx.example.com"] } },
+      },
+    });
+    await screen.findByText("Partly enforcing");
+    expect(region("Forwarding").getByText("Forwarded by Microsoft")).toBeInTheDocument();
+    expect(region("Policy").getAllByRole("rowheader")).toHaveLength(3);
+    expect(region("Senders").getByText("SPF aligns for news.example.com but no DKIM signature does.")).toBeInTheDocument();
+    expect(region("DKIM selectors").getAllByRole("rowheader")).toHaveLength(2);
+    expect(region("DNS").getAllByText("mx.example.com")).toHaveLength(2);
+  });
+
+  it("reads each section's count after its name", async () => {
+    page();
+    expect(await screen.findByRole("heading", { name: "Senders, 2" })).toBeInTheDocument();
+  });
+
+  it("shows the policy's pct when it applies to only part of the mail", async () => {
+    const data = domainData();
+    page({ "GET /domains/example.com": { ...data, core: { ...data.core, policies: [{ ...data.core.policies[0]!, status: "enforcing", pct: 25 }] } } });
+    expect(await screen.findByText("Enforcing pct=25")).toBeInTheDocument();
+  });
+
+  it("lets a late failure change nothing, and stays refreshing until the latest answer", async () => {
+    const { api } = fakeApi({});
+    let fail30: (reason: unknown) => void = () => undefined;
+    let answer90: (value: unknown) => void = () => undefined;
+    vi.spyOn(api, "domain").mockImplementation(async (_name, days) => {
+      if (days === 30) return await new Promise<never>((_, reject) => (fail30 = reject));
+      if (days === 90) return (await new Promise<unknown>((resolve) => (answer90 = resolve))) as ReturnType<typeof domainData>;
+      return domainData();
+    });
+    render(Domain, { api, name: "example.com" });
+    await fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+    await screen.findByText("Partly enforcing");
+    await fireEvent.click(screen.getByRole("button", { name: "90 days" }));
+    fail30(new Error("late"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(document.querySelector(".refreshing")).not.toBeNull();
+    answer90(domainData());
+    await vi.waitFor(() => expect(document.querySelector(".refreshing")).toBeNull());
+  });
+
+  it("shows the domain again once reports for it arrive", async () => {
+    vi.useFakeTimers();
+    let known = false;
+    page({ "GET /domains/new.example": () => (known ? domainData({ name: "new.example" }) : refuse(404, "not_found")) }, "new.example");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByRole("alert")).toHaveTextContent("No reports have arrived for new.example.");
+    known = true;
+    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("Partly enforcing")).toBeInTheDocument();
   });
 });

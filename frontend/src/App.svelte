@@ -14,13 +14,13 @@
   import SettingsIcon from "@lucide/svelte/icons/settings";
   import Sun from "@lucide/svelte/icons/sun";
   import User from "@lucide/svelte/icons/user";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { Api, ApiError, type Me } from "./lib/api";
   import { errorMessage } from "./lib/errors";
   import { memory } from "./lib/passkeys";
   import { preferences } from "./lib/preferences.svelte";
   import { live } from "./lib/live";
-  import { parseRoute, routeHref, section, type Route } from "./lib/routes";
+  import { pageKey, parseRoute, routeHref, routeTitle, section, type Route } from "./lib/routes";
   import { chooseTheme, type Theme } from "./lib/theme";
   import Account from "./pages/Account.svelte";
   import Alerts from "./pages/Alerts.svelte";
@@ -44,6 +44,17 @@
   let offerPasskey = $state(false);
   /** Open alerts, for the navigation's badge; nothing until known. */
   let openAlerts = $state(0);
+  /** Why the login form is showing, when it is not the first visit: the session ended. */
+  let notice = $state("");
+
+  /** Back to the login form when any request finds the session gone; the pages stop polling as they close. */
+  function sessionEnded(): void {
+    if (stage !== "ready") return;
+    me = null;
+    offerPasskey = false;
+    notice = "Your session ended; log in again.";
+    stage = "login";
+  }
 
   /** Count the open alerts for the badge; a failure leaves the badge as it was. */
   async function countAlerts(): Promise<void> {
@@ -105,14 +116,35 @@
     await api.logOut().catch(() => undefined);
     me = null;
     offerPasskey = false;
+    notice = "";
     stage = "login";
   }
 
+  /** The document's title: the page shown, then the application. */
+  const title = $derived(
+    `${stage === "login" ? "Log in" : stage === "setup" ? "Set up" : routeTitle(route)} · DMARC Dashboard`,
+  );
+  $effect(() => {
+    document.title = title;
+  });
+
   onMount(() => {
-    const follow = () => (route = parseRoute(location.hash));
+    // Moving to another page puts the focus on its heading, as loading a page would; the reports'
+    // filters change what the page shows without leaving it, so the focus stays on the filter.
+    const follow = async () => {
+      const before = pageKey(route);
+      route = parseRoute(location.hash);
+      if (pageKey(route) === before) return;
+      await tick();
+      document.querySelector<HTMLElement>("main h1")?.focus();
+    };
     addEventListener("hashchange", follow);
+    api.onSessionEnded = sessionEnded;
     void start();
-    return () => removeEventListener("hashchange", follow);
+    return () => {
+      removeEventListener("hashchange", follow);
+      api.onSessionEnded = undefined;
+    };
   });
 </script>
 
@@ -123,6 +155,7 @@
 {:else if stage === "setup"}
   <Setup {api} onAccount={(account) => (me = account)} onDone={finishSetup} />
 {:else if stage === "login"}
+  {#if notice}<p class="alert warn session-ended" role="status">{notice}</p>{/if}
   <LoginForm
     title="DMARC Dashboard"
     labels={{
@@ -148,6 +181,7 @@
     {errorMessage}
     onDone={(outcome) => {
       offerPasskey = outcome.offerPasskey;
+      notice = "";
       stage = "ready";
     }}
   />
@@ -192,7 +226,7 @@
       {authenticator}
       {errorMessage}
     />
-    {#key routeHref(route)}
+    {#key pageKey(route)}
       {#if route.page === "settings"}
         <Settings {api} />
       {:else if route.page === "account"}
@@ -200,7 +234,7 @@
       {:else if route.page === "domain"}
         <Domain {api} name={route.name} />
       {:else if route.page === "reports"}
-        <Reports {api} domain={route.domain} />
+        <Reports {api} domain={route.domain} reporter={route.reporter} page={route.number} />
       {:else if route.page === "report"}
         <Report {api} id={route.id} />
       {:else if route.page === "alerts"}

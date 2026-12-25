@@ -505,6 +505,7 @@ export function report(overrides: Partial<Report> = {}): Report {
 export function fetcherData(overrides: Partial<Fetcher> = {}): Fetcher {
   return {
     configured: true,
+    password_unreadable: false,
     mail_status: "ok",
     mail_error: null,
     mail_checked_at: "2026-07-06T14:05:00Z",

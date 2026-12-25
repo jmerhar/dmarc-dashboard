@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
   import type { Api, Report, ReportRecord } from "../lib/api";
   import { errorMessage } from "../lib/errors";
-  import { count, moment, rate } from "../lib/format";
+  import { count, moment, rate, reportDays } from "../lib/format";
   import { routeHref } from "../lib/routes";
 
   let { api, id }: { api: Api; id: number } = $props();
@@ -51,15 +51,14 @@
 </script>
 
 <p class="crumbs"><a href={routeHref({ page: "reports" })}>Reports</a> / {id}</p>
+<h1 tabindex="-1">{report && !error ? `${report.org_name} on ${report.domain}` : "Report"}</h1>
 {#if error}
-  <h1>Report</h1>
   <p role="alert">{error}</p>
 {:else if report}
-  <h1>{report.org_name} on {report.domain}</h1>
   <div class="card">
     <dl class="records">
       <dt>Period</dt>
-      <dd>{moment(report.begin)} – {moment(report.end)}</dd>
+      <dd>{reportDays(report.begin, report.end)}</dd>
       <dt>Domain</dt>
       <dd><a href={routeHref({ page: "domain", name: report.domain })}>{report.domain}</a></dd>
       <dt>Reporter</dt>
@@ -99,7 +98,7 @@
   </section>
 
   <section class="card" aria-labelledby="records-heading">
-    <h2 id="records-heading">Records <span class="count">{report.record_rows.length}</span></h2>
+    <h2 id="records-heading">Records<span class="sr-only">, {report.record_rows.length}</span><span class="count" aria-hidden="true">{report.record_rows.length}</span></h2>
     <div class="table-scroll">
       <table class="grid">
         <thead>
@@ -147,6 +146,5 @@
     </div>
   </section>
 {:else}
-  <h1>Report</h1>
   <p class="muted">Loading…</p>
 {/if}

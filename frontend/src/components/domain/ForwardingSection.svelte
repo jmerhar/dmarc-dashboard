@@ -4,13 +4,13 @@
   could not vouch for), how much authenticated as someone else, and how much was forgery.
 -->
 <script lang="ts">
-  import type { components } from "../../lib/api-types";
-  import { count, rate } from "../../lib/format";
+  import type { ForwardingReport } from "../../lib/api";
+  import { count, counted, rate } from "../../lib/format";
   import { forwardingCategory } from "../../lib/labels";
   import Section from "../Section.svelte";
   import ShowMore from "../ShowMore.svelte";
 
-  let { forwarding }: { forwarding: components["schemas"]["ForwardingReport"] } = $props();
+  let { forwarding }: { forwarding: ForwardingReport } = $props();
 </script>
 
 <Section title="Forwarding" open={forwarding.failing_messages > 0}>
@@ -18,7 +18,7 @@
     <p class="muted">No failing mail in this period.</p>
   {:else}
     <p>
-      {count(forwarding.forwarded_messages)} of {count(forwarding.failing_messages)} failing messages
+      {count(forwarding.forwarded_messages)} of {counted(forwarding.failing_messages, "failing message")}
       ({rate(forwarding.forwarded_messages / forwarding.failing_messages)}) look forwarded rather than forged.
     </p>
     <div class="table-scroll">
@@ -56,7 +56,7 @@
                 </tr>
               </thead>
               <tbody>
-                {#each shown as source (`${source.source_ip} ${source.category}`)}
+                {#each shown as source (`${source.domain_id} ${source.source_ip} ${source.sender_key} ${source.category}`)}
                   <tr>
                     <th scope="row"><code>{source.source_ip}</code></th>
                     <td>{source.sender_name}</td>

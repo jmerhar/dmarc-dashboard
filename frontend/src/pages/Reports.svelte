@@ -7,62 +7,87 @@
   import { onMount, untrack } from "svelte";
   import type { Api, ReportPage } from "../lib/api";
   import { errorMessage } from "../lib/errors";
-  import { count, moment, rate } from "../lib/format";
+  import { count, counted, rate, reportDays } from "../lib/format";
+  import { latest } from "../lib/latest";
   import { live } from "../lib/live";
   import { routeHref } from "../lib/routes";
 
-  let { api, domain: initial = "" }: { api: Api; /** The domain to show reports for at first. */ domain?: string } = $props();
+  let {
+    api,
+    domain = "",
+    reporter = "",
+    page = 1,
+  }: {
+    api: Api;
+    /** The domain to show reports for, from the address; every domain without one. */
+    domain?: string;
+    /** The reporter to show reports from, from the address; every reporter without one. */
+    reporter?: string;
+    /** The page shown, from the address; the first without one. */
+    page?: number;
+  } = $props();
 
   const PER_PAGE = 50;
 
-  let domain = $state(untrack(() => initial));
-  let reporter = $state("");
-  let page = $state(1);
   let domains = $state<string[]>([]);
   let data = $state<ReportPage | null>(null);
   let loading = $state(false);
   let error = $state("");
+  const requests = latest();
 
-  async function load(): Promise<void> {
+  async function load(query: { domain: string; reporter: string; page: number }): Promise<void> {
+    const current = requests.next();
     loading = true;
-    const asked = { domain, reporter, page, per_page: PER_PAGE };
     try {
-      const answer = await api.reports(asked);
-      if (asked.domain !== domain || asked.reporter !== reporter || asked.page !== page) return;
+      const answer = await api.reports({ ...query, per_page: PER_PAGE });
+      if (!current()) return;
       data = answer;
       error = "";
     } catch (failure) {
-      error = errorMessage(failure);
+      if (current()) error = errorMessage(failure);
     } finally {
-      loading = false;
+      if (current()) loading = false;
     }
   }
 
   onMount(() => {
     // The domains for the filter; without them the filter still offers the one asked for.
     api.domains().then((names) => (domains = names), () => undefined);
-    return live(load);
   });
 
-  /** Filters start again from the first page. */
-  function filter(): void {
-    page = 1;
-    void load();
-  }
+  /** The filters and page as one value, which changes only when one of them does. */
+  const shown = $derived(JSON.stringify([domain, reporter, page]));
 
-  function go(to: number): void {
-    page = to;
-    void load();
+  // The filters and page live in the address, so a reload or Back keeps them; each change loads
+  // at once and keeps refreshing from there.
+  $effect(() => {
+    void shown;
+    return untrack(() => {
+      const query = { domain, reporter, page };
+      return live(() => load(query));
+    });
+  });
+
+  /** Show other reports: a change of filter starts again from the first page. */
+  function go(to: { domain?: string; reporter?: string; page?: number }): void {
+    const next = { domain, reporter, page: 1, ...to };
+    location.hash = routeHref({
+      page: "reports",
+      domain: next.domain || undefined,
+      reporter: next.reporter || undefined,
+      number: next.page,
+    });
   }
 
   const pages = $derived(data ? Math.max(1, Math.ceil(data.total / data.per_page)) : 1);
+  const reporters = $derived(data?.reporters ?? []);
 </script>
 
-<h1>Reports</h1>
+<h1 tabindex="-1">Reports</h1>
 <div class="toolbar">
   <label>
     Domain
-    <select bind:value={domain} onchange={filter}>
+    <select value={domain} onchange={(event) => go({ domain: event.currentTarget.value })}>
       <option value="">All domains</option>
       {#each domains as name (name)}<option value={name}>{name}</option>{/each}
       {#if domain && !domains.includes(domain)}<option value={domain}>{domain}</option>{/if}
@@ -70,9 +95,10 @@
   </label>
   <label>
     Reporter
-    <select bind:value={reporter} onchange={filter}>
+    <select value={reporter} onchange={(event) => go({ reporter: event.currentTarget.value })}>
       <option value="">All reporters</option>
-      {#each data?.reporters ?? [] as name (name)}<option value={name}>{name}</option>{/each}
+      {#each reporters as name (name)}<option value={name}>{name}</option>{/each}
+      {#if reporter && !reporters.includes(reporter)}<option value={reporter}>{reporter}</option>{/if}
     </select>
   </label>
 </div>
@@ -83,7 +109,7 @@
     {#if data.reports.length === 0}
       <p class="muted">{domain || reporter ? "No reports match." : "No reports yet."}</p>
     {:else}
-      <p class="muted">{count(data.total)} reports</p>
+      <p class="muted">{counted(data.total, "report")}</p>
       <div class="table-scroll">
         <table class="grid">
           <thead>
@@ -99,7 +125,7 @@
           <tbody>
             {#each data.reports as report (report.id)}
               <tr>
-                <th scope="row" class="nowrap"><a href={routeHref({ page: "report", id: report.id })}>{moment(report.begin)}</a></th>
+                <th scope="row" class="nowrap"><a href={routeHref({ page: "report", id: report.id })}>{reportDays(report.begin, report.end)}</a></th>
                 <td>{report.domain}</td>
                 <td>{report.org_name}</td>
                 <td class="num">{count(report.messages)}</td>
@@ -112,9 +138,9 @@
       </div>
       {#if pages > 1}
         <nav class="pager" aria-label="Pages">
-          <button type="button" class="secondary" disabled={page <= 1} onclick={() => go(page - 1)}>Newer</button>
+          <button type="button" class="secondary" disabled={page <= 1} onclick={() => go({ page: page - 1 })}>Newer</button>
           <span>Page {page} of {pages}</span>
-          <button type="button" class="secondary" disabled={page >= pages} onclick={() => go(page + 1)}>Older</button>
+          <button type="button" class="secondary" disabled={page >= pages} onclick={() => go({ page: page + 1 })}>Older</button>
         </nav>
       {/if}
     {/if}

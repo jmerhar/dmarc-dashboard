@@ -95,8 +95,8 @@ describe("Api", () => {
       "/api/alerts/3/unacknowledge",
       "/api/fetcher",
       "/api/fetcher/requests",
-      "/api/senders/net%3A192.0.2.0%2F24",
-      "/api/senders/net%3A192.0.2.0%2F24",
+      "/api/senders?key=net%3A192.0.2.0%2F24",
+      "/api/senders?key=net%3A192.0.2.0%2F24",
     ]);
     expect(real.reportFileUrl(7)).toBe("/api/reports/7/file");
     expect(api).toBeInstanceOf(Api);
@@ -119,5 +119,31 @@ describe("Api", () => {
     expect(offline).toMatchObject({ status: 0, message: "Failed to fetch" });
     const odd = await answer("odd").reportXml(7).catch((error: unknown) => error);
     expect(odd).toMatchObject({ status: 0, message: "odd" });
+  });
+
+  it("tells whoever listens when a request finds the session gone, and only then", async () => {
+    const answers: Response[] = [];
+    const api = new Api("/api", (async () => answers.shift()!) as unknown as typeof fetch);
+    const ended = vi.fn();
+    api.onSessionEnded = ended;
+    const refusal = (status: number, detail: string) => new Response(JSON.stringify({ detail }), { status });
+
+    answers.push(refusal(401, "invalid_login"), refusal(403, "not_authenticated"), refusal(500, "boom"));
+    for (let i = 0; i < 3; i++) await api.overview(30).catch(() => undefined);
+    expect(ended).not.toHaveBeenCalled();
+
+    answers.push(refusal(401, "not_authenticated"));
+    expect(await api.overview(30).catch((error: unknown) => error)).toMatchObject({ status: 401, message: "not_authenticated" });
+    expect(ended).toHaveBeenCalledTimes(1);
+
+    answers.push(refusal(401, "not_authenticated"));
+    await api.reportXml(7).catch(() => undefined);
+    expect(ended).toHaveBeenCalledTimes(2);
+
+    api.onSessionEnded = undefined;
+    answers.push(refusal(401, "not_authenticated"), refusal(401, "not_authenticated"));
+    await api.overview(30).catch(() => undefined);
+    await api.reportXml(7).catch(() => undefined);
+    expect(ended).toHaveBeenCalledTimes(2);
   });
 });

@@ -14,7 +14,7 @@
 <script lang="ts">
   import type { DayPoint } from "../lib/api";
   import { bucketDays, column, niceMax, tick, type Bucket } from "../lib/chart";
-  import { count, dayRange, rate, shortDay, day as fullDay } from "../lib/format";
+  import { count, counted, dayRange, rate, shortDay, day as fullDay } from "../lib/format";
 
   let {
     days,
@@ -57,7 +57,7 @@
   const summary = $derived(
     days.length === 0
       ? `${label}: no days in the period.`
-      : `${label}: ${count(total)} messages from ${fullDay(days[0]!.day)} to ${fullDay(days[days.length - 1]!.day)}, ${rate(total ? passed / total : null)} passed DMARC.` +
+      : `${label}: ${counted(total, "message")} from ${fullDay(days[0]!.day)} to ${fullDay(days[days.length - 1]!.day)}, ${rate(total ? passed / total : null)} passed DMARC.` +
         (lastReportDay && lateFrom !== null ? ` Reports have arrived up to ${fullDay(lastReportDay)}.` : ""),
   );
 
@@ -159,7 +159,7 @@
           class:flip={pad.left + (active! + 0.5) * slot > width / 2}
         >
           <div class="tooltip-head">{dayRange(shown.first, shown.last)}</div>
-          <div><strong>{count(shown.messages)}</strong> messages</div>
+          <div><strong>{count(shown.messages)}</strong> {shown.messages === 1 ? "message" : "messages"}</div>
           <div><span class="key pass"></span><strong>{count(shown.aligned_pass)}</strong> passed ({rate(shown.messages ? shown.aligned_pass / shown.messages : null)})</div>
           <div><span class="key fail"></span><strong>{count(shown.fail)}</strong> failed</div>
           {#if shown.fail > 0}

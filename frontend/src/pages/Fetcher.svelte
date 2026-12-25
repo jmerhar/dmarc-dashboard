@@ -15,6 +15,7 @@
   import { errorMessage } from "../lib/errors";
   import { count, counted, moment } from "../lib/format";
   import { messageOutcome, runState } from "../lib/labels";
+  import { latest } from "../lib/latest";
   import { live } from "../lib/live";
 
   let { api }: { api: Api } = $props();
@@ -23,15 +24,20 @@
   let loading = $state(false);
   let error = $state("");
 
+  const requests = latest();
+
   async function load(): Promise<void> {
+    const current = requests.next();
     loading = true;
     try {
-      data = await api.fetcherStatus();
+      const answer = await api.fetcherStatus();
+      if (!current()) return;
+      data = answer;
       error = "";
     } catch (failure) {
-      error = errorMessage(failure);
+      if (current()) error = errorMessage(failure);
     } finally {
-      loading = false;
+      if (current()) loading = false;
     }
   }
 
@@ -39,11 +45,18 @@
 
   /** The fetcher's view of the mailbox, in the shape the banner reads. */
   const mailbox = $derived(
-    data ? ({ configured: data.configured, status: data.mail_status, error: data.mail_error } as Mailbox) : null,
+    data
+      ? ({
+          configured: data.configured,
+          password_unreadable: data.password_unreadable,
+          status: data.mail_status,
+          error: data.mail_error,
+        } as Mailbox)
+      : null,
   );
 </script>
 
-<h1>Fetcher</h1>
+<h1 tabindex="-1">Fetcher</h1>
 {#if error}<p role="alert">{error}</p>{/if}
 
 {#if data}
@@ -57,7 +70,13 @@
       </p>
       <p>Read every {counted(data.fetch_interval_minutes, "minute")}; DNS is checked once a day.</p>
       <div class="actions">
-        <WorkButton {api} kind="fetch" pending={data.pending.includes("fetch")} onRequested={() => void load()} />
+        <WorkButton
+          {api}
+          kind="fetch"
+          pending={data.pending.includes("fetch")}
+          settled={data.mail_checked_at}
+          onRequested={() => void load()}
+        />
         <WorkButton {api} kind="dns" secondary pending={data.pending.includes("dns")} onRequested={() => void load()} />
       </div>
     </section>
@@ -121,7 +140,7 @@
                   </tr>
                 </thead>
                 <tbody>
-                  {#each messages as message (`${message.folder} ${message.uid}`)}
+                  {#each messages as message, index (index)}
                     <tr>
                       <th scope="row" class="nowrap">{moment(message.seen_at)}</th>
                       <td>{message.folder}</td>

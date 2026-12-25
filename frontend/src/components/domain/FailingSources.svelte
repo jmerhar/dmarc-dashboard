@@ -4,15 +4,13 @@
   the country and network of each, and the countries.
 -->
 <script lang="ts">
-  import type { components } from "../../lib/api-types";
+  import type { CountryTotal, FailingSubnet } from "../../lib/api";
   import { count, country, network } from "../../lib/format";
   import GeoCredit from "../GeoCredit.svelte";
   import Section from "../Section.svelte";
   import ShowMore from "../ShowMore.svelte";
 
-  type Schemas = components["schemas"];
-  let { subnets, countries }: { subnets: readonly Schemas["FailingSubnet"][]; countries: readonly Schemas["CountryTotal"][] } =
-    $props();
+  let { subnets, countries }: { subnets: readonly FailingSubnet[]; countries: readonly CountryTotal[] } = $props();
 </script>
 
 <Section title="Failing sources" count={subnets.length}>

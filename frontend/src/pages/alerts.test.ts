@@ -99,4 +99,27 @@ describe("Alerts", () => {
     page({ "GET /alerts": refuse(500, "boom") });
     expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong (boom).");
   });
+
+  it("keeps an acknowledgement when a refresh asked before it answers after it", async () => {
+    vi.useFakeTimers();
+    const { api } = fakeApi({ "POST /alerts/1/acknowledge": alert({ status: "acknowledged" }) });
+    let answerLate: (value: unknown) => void = () => undefined;
+    let asked = 0;
+    vi.spyOn(api, "alerts").mockImplementation(async () => {
+      asked += 1;
+      if (asked === 1) return ACTIVE;
+      return (await new Promise<unknown>((resolve) => (answerLate = resolve))) as typeof ACTIVE;
+    });
+    render(Alerts, { api });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    expect(asked).toBe(2);
+    await fireEvent.click(item("example.com does not enforce its policy").getByRole("button", { name: "Acknowledge" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(item("example.com does not enforce its policy").getByText("Acknowledged")).toBeInTheDocument();
+    answerLate(ACTIVE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(item("example.com does not enforce its policy").getByText("Acknowledged")).toBeInTheDocument();
+    expect(document.querySelector(".refreshing")).toBeNull();
+  });
 });

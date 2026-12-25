@@ -55,5 +55,33 @@ const shortDays = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "shor
 /** An ISO date without its year, for a chart's axis: "6 Jul". */
 export const shortDay = (iso: string): string => shortDays.format(new Date(`${iso}T00:00:00Z`));
 
-/** A run of days, "6 Jul 2026" for one and "6 Jul 2026 – 12 Jul 2026" for more. */
-export const dayRange = (first: string, last: string): string => (first === last ? day(first) : `${day(first)} – ${day(last)}`);
+/**
+ * A run of days, saying the month and year once where they are shared: "6 Jul 2026" for one day,
+ * "6–12 Jul 2026", "30 Jun – 1 Jul 2026", and "30 Dec 2025 – 2 Jan 2026" across a year.
+ */
+export function dayRange(first: string, last: string): string {
+  if (first === last) return day(first);
+  if (first.slice(0, 4) !== last.slice(0, 4)) return `${day(first)} – ${day(last)}`;
+  if (first.slice(0, 7) !== last.slice(0, 7)) return `${shortDay(first)} – ${day(last)}`;
+  return `${Number(first.slice(8, 10))}–${day(last)}`;
+}
+
+/** The UTC date (YYYY-MM-DD) of a moment. */
+const utcDate = (moment: Date): string => moment.toISOString().slice(0, 10);
+
+/** The UTC day a moment falls on, as reports count days: "6 Jul 2026" wherever the reader is. */
+export const utcDay = (iso: string): string => day(utcDate(new Date(iso)));
+
+/**
+ * The UTC day a report ending at `end` covers last. Reports cover whole UTC days, and most end at
+ * the next midnight, which belongs to the day after: a second before the end is the last moment
+ * covered.
+ */
+export const reportDayOf = (end: string): string => utcDate(new Date(new Date(end).getTime() - 1000));
+
+/** The UTC days a report covers, from its `begin` and `end`: "6 Jul 2026", "6–7 Jul 2026". */
+export function reportDays(begin: string, end: string): string {
+  const first = utcDate(new Date(begin));
+  const last = reportDayOf(end);
+  return dayRange(first, last < first ? first : last);
+}

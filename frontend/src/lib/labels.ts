@@ -18,9 +18,17 @@ const POLICY: Record<string, Status> = {
   not_enforcing: { label: "Not enforcing", tone: "bad" },
 };
 
-/** A domain's policy state, from the latest policy reporters saw. */
-export function policyStatus(status: string | null | undefined): Status {
-  return (status && POLICY[status]) || { label: "No policy seen", tone: "neutral" };
+/**
+ * A domain's policy state, from the latest policy reporters saw. An enforcing policy applied to
+ * only part of the mail (`pct` under 100) says so, as a warning: the rest is let through.
+ */
+export function policyStatus(status: string | null | undefined, pct?: number | null): Status {
+  const known = status ? POLICY[status] : undefined;
+  if (!known) return { label: "No policy seen", tone: "neutral" };
+  if (status !== "not_enforcing" && pct !== null && pct !== undefined && pct < 100) {
+    return { label: `${known.label} pct=${pct}`, tone: "warn" };
+  }
+  return known;
 }
 
 const READINESS: Record<string, Status> = {

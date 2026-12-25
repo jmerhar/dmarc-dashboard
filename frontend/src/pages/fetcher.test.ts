@@ -64,8 +64,46 @@ describe("Fetcher", () => {
     document.body.innerHTML = "";
 
     page({ "GET /fetcher": fetcherData({ mail_status: "auth_failed", mail_error: "Invalid credentials" }) });
-    expect(await screen.findByRole("alert")).toHaveTextContent("The mailbox refused the login. Invalid credentials");
+    expect(await screen.findByRole("status")).toHaveTextContent("The mailbox refused the login. Invalid credentials");
     expect(screen.getByText("Login refused")).toBeInTheDocument();
+  });
+
+  it("says the mailbox password must be entered again when the saved one can no longer be read", async () => {
+    page({ "GET /fetcher": fetcherData({ password_unreadable: true, mail_status: "ok" }) });
+    expect(await screen.findByRole("status")).toHaveTextContent("The saved mailbox password can no longer be read.");
+    expect(screen.getByRole("link", { name: "Enter it again" })).toHaveAttribute("href", "#/settings");
+  });
+
+  it("lists every message read, even two with one folder and number from before the folder was renumbered", async () => {
+    const [first] = fetcherData().messages;
+    page({ "GET /fetcher": fetcherData({ messages: [first!, { ...first!, subject: "Again" }] }) });
+    const messages = within(await screen.findByRole("region", { name: "Recent messages" }));
+    expect(messages.getByText("Report domain: example.com")).toBeInTheDocument();
+    expect(messages.getByText("Again")).toBeInTheDocument();
+  });
+
+  it("keeps the newest answer when an earlier one comes back last", async () => {
+    vi.useFakeTimers();
+    const { api } = fakeApi({ "POST /fetcher/requests": { status: 202, body: null } });
+    let answerLate: (value: unknown) => void = () => undefined;
+    let calls = 0;
+    vi.spyOn(api, "fetcherStatus").mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) return fetcherData({ fetch_interval_minutes: 30 });
+      if (calls === 2) return (await new Promise<unknown>((resolve) => (answerLate = resolve))) as ReturnType<typeof fetcherData>;
+      return fetcherData({ fetch_interval_minutes: 15, pending: ["fetch"] });
+    });
+    render(Fetcher, { api });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    expect(calls).toBe(2);
+    await fireEvent.click(screen.getByRole("button", { name: "Fetch now" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByText(/Read every 15 minutes/)).toBeInTheDocument();
+    answerLate(fetcherData({ fetch_interval_minutes: 30 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByText(/Read every 15 minutes/)).toBeInTheDocument();
+    expect(document.querySelector(".refreshing")).toBeNull();
   });
 
   it("refreshes every minute while visible", async () => {

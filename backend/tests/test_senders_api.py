@@ -31,7 +31,10 @@ async def labels(app: FastAPI) -> dict[str, tuple[str | None, bool | None]]:
 async def test_every_route_needs_a_login(new_client, app, method: str) -> None:
     async with new_client() as anonymous:
         response = await anonymous.request(
-            method, "/api/senders/asn:64496", json={"name": "Mail", "legitimate": True}
+            method,
+            "/api/senders",
+            params={"key": "asn:64496"},
+            json={"name": "Mail", "legitimate": True},
         )
     assert response.status_code == 401
     assert await labels(app) == {}
@@ -40,7 +43,7 @@ async def test_every_route_needs_a_login(new_client, app, method: str) -> None:
 @pytest.mark.parametrize("key", KEYS)
 async def test_labelling_a_sender(client: httpx.AsyncClient, user, app, key: str) -> None:
     response = await client.put(
-        f"/api/senders/{key}", json={"name": " Our mail ", "legitimate": True}
+        "/api/senders", params={"key": key}, json={"name": " Our mail ", "legitimate": True}
     )
 
     assert response.status_code == 200
@@ -48,16 +51,35 @@ async def test_labelling_a_sender(client: httpx.AsyncClient, user, app, key: str
     assert await labels(app) == {key: ("Our mail", True)}
 
 
-async def test_an_escaped_slash_is_the_same_key(client, user, app) -> None:
-    await client.put("/api/senders/net:192.0.2.0%2F24", json={"legitimate": False})
+async def test_the_key_travels_in_the_query_string(client, user, app) -> None:
+    await client.put("/api/senders?key=net%3A192.0.2.0%2F24", json={"legitimate": False})
 
     assert await labels(app) == {"net:192.0.2.0/24": (None, False)}
 
 
-async def test_a_label_is_updated_in_place(client, user, app) -> None:
-    await client.put("/api/senders/asn:64496", json={"name": "Mail", "legitimate": True})
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+async def test_a_missing_key_is_refused(client, user, app, method) -> None:
+    response = await client.request(method, "/api/senders", json={"legitimate": True})
 
-    response = await client.put("/api/senders/asn:64496", json={"name": "", "legitimate": False})
+    assert response.status_code == 422
+    assert await labels(app) == {}
+
+
+async def test_a_key_in_the_path_is_not_a_route(client, user, app) -> None:
+    response = await client.put("/api/senders/asn:64496", json={"legitimate": True})
+
+    assert response.status_code in (404, 405)
+    assert await labels(app) == {}
+
+
+async def test_a_label_is_updated_in_place(client, user, app) -> None:
+    await client.put(
+        "/api/senders", params={"key": "asn:64496"}, json={"name": "Mail", "legitimate": True}
+    )
+
+    response = await client.put(
+        "/api/senders", params={"key": "asn:64496"}, json={"name": "", "legitimate": False}
+    )
 
     assert response.json() == {"key": "asn:64496", "name": None, "legitimate": False}
     assert await labels(app) == {"asn:64496": (None, False)}
@@ -65,9 +87,13 @@ async def test_a_label_is_updated_in_place(client, user, app) -> None:
 
 @pytest.mark.parametrize("name", [None, "", "   "])
 async def test_clearing_both_removes_the_label(client, user, app, name) -> None:
-    await client.put("/api/senders/asn:64496", json={"name": "Mail", "legitimate": True})
+    await client.put(
+        "/api/senders", params={"key": "asn:64496"}, json={"name": "Mail", "legitimate": True}
+    )
 
-    response = await client.put("/api/senders/asn:64496", json={"name": name, "legitimate": None})
+    response = await client.put(
+        "/api/senders", params={"key": "asn:64496"}, json={"name": name, "legitimate": None}
+    )
 
     assert response.status_code == 200
     assert response.json() == {"key": "asn:64496", "name": None, "legitimate": None}
@@ -75,37 +101,39 @@ async def test_clearing_both_removes_the_label(client, user, app, name) -> None:
 
 
 async def test_clearing_a_sender_never_labelled_adds_nothing(client, user, app) -> None:
-    response = await client.put("/api/senders/asn:64496", json={})
+    response = await client.put("/api/senders", params={"key": "asn:64496"}, json={})
 
     assert response.status_code == 200
     assert await labels(app) == {}
 
 
 async def test_a_name_alone_is_a_label(client, user, app) -> None:
-    await client.put("/api/senders/asn:64496", json={"name": "Mail"})
+    await client.put("/api/senders", params={"key": "asn:64496"}, json={"name": "Mail"})
 
     assert await labels(app) == {"asn:64496": ("Mail", None)}
 
 
 async def test_a_long_name_is_refused(client, user, app) -> None:
-    response = await client.put("/api/senders/asn:64496", json={"name": "x" * 201})
+    response = await client.put(
+        "/api/senders", params={"key": "asn:64496"}, json={"name": "x" * 201}
+    )
 
     assert response.status_code == 422
     assert await labels(app) == {}
 
 
 async def test_forgetting_a_label(client, user, app) -> None:
-    await client.put("/api/senders/net:192.0.2.0/24", json={"legitimate": True})
-    await client.put("/api/senders/asn:64496", json={"legitimate": True})
+    await client.put("/api/senders", params={"key": "net:192.0.2.0/24"}, json={"legitimate": True})
+    await client.put("/api/senders", params={"key": "asn:64496"}, json={"legitimate": True})
 
-    response = await client.delete("/api/senders/net:192.0.2.0/24")
+    response = await client.delete("/api/senders", params={"key": "net:192.0.2.0/24"})
 
     assert response.status_code == 204
     assert await labels(app) == {"asn:64496": (None, True)}
 
 
 async def test_forgetting_a_missing_label_is_fine(client, user, app) -> None:
-    response = await client.delete("/api/senders/asn:64496")
+    response = await client.delete("/api/senders", params={"key": "asn:64496"})
 
     assert response.status_code == 204
     assert await labels(app) == {}
@@ -125,7 +153,11 @@ async def test_a_label_names_the_sender_in_the_domain_view(client, user, app) ->
     assert before["key"] == "net:192.0.2.0/24"
     assert (before["label_name"], before["legitimate"]) == (None, None)
 
-    await client.put("/api/senders/net:192.0.2.0/24", json={"name": "Office", "legitimate": True})
+    await client.put(
+        "/api/senders",
+        params={"key": "net:192.0.2.0/24"},
+        json={"name": "Office", "legitimate": True},
+    )
     labelled = sender((await client.get("/api/domains/example.com")).json())
     assert (labelled["name"], labelled["label_name"], labelled["legitimate"]) == (
         "Office",
@@ -134,7 +166,7 @@ async def test_a_label_names_the_sender_in_the_domain_view(client, user, app) ->
     )
     assert labelled["guessed_name"] == before["name"]
 
-    await client.delete("/api/senders/net:192.0.2.0/24")
+    await client.delete("/api/senders", params={"key": "net:192.0.2.0/24"})
     forgotten = sender((await client.get("/api/domains/example.com")).json())
     assert (forgotten["name"], forgotten["legitimate"]) == (before["name"], None)
 
@@ -142,7 +174,9 @@ async def test_a_label_names_the_sender_in_the_domain_view(client, user, app) ->
 @pytest.mark.parametrize("key", ["", "x" * 256])
 @pytest.mark.parametrize("method", ["PUT", "DELETE"])
 async def test_a_key_that_names_no_sender_is_refused(client, user, app, method, key) -> None:
-    response = await client.request(method, f"/api/senders/{key}", json={"legitimate": True})
+    response = await client.request(
+        method, "/api/senders", params={"key": key}, json={"legitimate": True}
+    )
 
     assert response.status_code == 422
     assert await labels(app) == {}
@@ -151,5 +185,7 @@ async def test_a_key_that_names_no_sender_is_refused(client, user, app, method, 
 async def test_the_longest_key_fits(client, user, app) -> None:
     key = "ptr:" + "x" * 251
 
-    assert (await client.put(f"/api/senders/{key}", json={"legitimate": True})).status_code == 200
+    assert (
+        await client.put("/api/senders", params={"key": key}, json={"legitimate": True})
+    ).status_code == 200
     assert await labels(app) == {key: (None, True)}

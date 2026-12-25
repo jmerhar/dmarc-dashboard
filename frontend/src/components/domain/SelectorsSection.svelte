@@ -4,12 +4,12 @@
   its signature verified, and who signs with it.
 -->
 <script lang="ts">
-  import type { components } from "../../lib/api-types";
+  import type { DkimSelector } from "../../lib/api";
   import { count, day, rate } from "../../lib/format";
   import Section from "../Section.svelte";
   import ShowMore from "../ShowMore.svelte";
 
-  let { selectors }: { selectors: readonly components["schemas"]["DkimSelector"][] } = $props();
+  let { selectors }: { selectors: readonly DkimSelector[] } = $props();
 </script>
 
 <Section title="DKIM selectors" count={selectors.length} open={false}>
@@ -31,7 +31,7 @@
               </tr>
             </thead>
             <tbody>
-              {#each shown as selector (`${selector.signing_domain} ${selector.selector}`)}
+              {#each shown as selector (JSON.stringify([selector.domain_id, selector.signing_domain, selector.selector]))}
                 <tr>
                   <th scope="row"><code>{selector.selector ?? "(none)"}</code></th>
                   <td><code>{selector.signing_domain}</code></td>

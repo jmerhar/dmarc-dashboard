@@ -1,16 +1,16 @@
 <!--
   @component
-  The domain's own name and each subdomain mail claimed to come from, with how much of it passed
-  DMARC and the subdomain policy that applied.
+  Each subdomain of the domain that mail claimed to come from (mail from the domain's own name is
+  not listed), with how much of it passed DMARC and the subdomain policy that applied.
 -->
 <script lang="ts">
-  import type { components } from "../../lib/api-types";
+  import type { SubdomainTraffic } from "../../lib/api";
   import { count } from "../../lib/format";
   import RateBar from "../RateBar.svelte";
   import Section from "../Section.svelte";
   import ShowMore from "../ShowMore.svelte";
 
-  let { subdomains }: { subdomains: readonly components["schemas"]["SubdomainTraffic"][] } = $props();
+  let { subdomains }: { subdomains: readonly SubdomainTraffic[] } = $props();
 </script>
 
 <Section title="Subdomains" count={subdomains.length} open={false}>
@@ -30,7 +30,7 @@
               </tr>
             </thead>
             <tbody>
-              {#each shown as subdomain (subdomain.header_from)}
+              {#each shown as subdomain (`${subdomain.domain_id} ${subdomain.header_from}`)}
                 <tr>
                   <th scope="row"><code>{subdomain.header_from}</code></th>
                   <td class="num">{count(subdomain.messages)}</td>
