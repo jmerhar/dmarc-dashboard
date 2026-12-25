@@ -347,3 +347,20 @@ def test_a_missing_path_is_reported_and_logged_by_default(tmp_path: Path, caplog
         assert list(report_files_in_path(tmp_path / "missing.zip")) == []
 
     assert f"Skipped {tmp_path / 'missing.zip'}: No such file or directory" in caplog.text
+
+
+def test_candidates_that_do_not_open_are_handed_to_the_error_handler(caplog) -> None:
+    msg = message()
+    msg.add_attachment(b"", "application", "gzip", filename="empty.gz")
+    msg.add_attachment(b"\x1f\x8b broken", "application", "gzip", filename="broken.xml.gz")
+    msg.add_attachment(gz(XML), "application", "gzip", filename="good.xml.gz")
+    skipped: list[tuple[str, str]] = []
+
+    found = report_files_in_message(
+        msg.as_bytes(), on_error=lambda name, problem: skipped.append((name, str(problem)))
+    )
+
+    assert [file.filename for file in found] == ["good.xml.gz"]
+    assert [name for name, _ in skipped] == ["empty.gz", "broken.xml.gz"]
+    assert skipped[0][1] == "empty"
+    assert "Skipped" not in caplog.text
