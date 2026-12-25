@@ -12,7 +12,6 @@ if [ ! -d node_modules ]; then
   echo "frontend/node_modules is missing; run 'make install'." >&2
   exit 1
 fi
-node build/compile-messages.ts
 npx eslint .
 npx svelte-check --tsconfig ./tsconfig.json --fail-on-warnings
 npx vitest run --coverage "$@"

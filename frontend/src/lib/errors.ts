@@ -1,31 +1,35 @@
-/** What to tell a person when a request fails, in their language. */
+/** What to tell a person when a request fails. */
 
 import { ApiError } from "./api";
-import { m } from "../paraglide/messages.js";
 
 /** The message for each of the API's refusal codes. */
-const BY_CODE: Record<string, () => string> = {
-  invalid_login: m.error_invalid_login,
-  too_many_attempts: m.error_too_many_attempts,
-  already_set_up: m.error_already_set_up,
-  password_too_short: m.error_password_too_short,
-  wrong_password: m.error_wrong_password,
-  notifications_off: m.error_notifications_off,
-  notification_failed: m.error_notification_failed,
-  passkey_rejected: m.error_passkey_rejected,
-  passkey_unknown: m.error_passkey_unknown,
-  passkey_expired: m.error_passkey_expired,
-  passkey_exists: m.error_passkey_exists,
-  not_found: m.error_not_found,
-  invalid: m.error_invalid,
+const BY_CODE: Record<string, string> = {
+  invalid_login: "That username and password do not match.",
+  too_many_attempts: "Too many attempts; wait a minute and try again.",
+  already_set_up: "The app is already set up; log in instead.",
+  password_too_short: "The password needs at least 10 characters.",
+  password_required: "Enter the mailbox's password.",
+  wrong_password: "The current password is not right.",
+  notifications_off: "No notification URL is set; enter one first.",
+  notification_failed: "The notification could not be sent; check the URL.",
+  passkey_rejected: "The passkey's answer could not be verified.",
+  passkey_unknown: "That passkey is not on any account here.",
+  passkey_expired: "That took too long; try again.",
+  passkey_exists: "This device already has a passkey here.",
+  not_found: "That is no longer here.",
+  invalid: "Some of that is not valid.",
 };
 
-/** A failure as a sentence: the API's code translated, an unreachable server, or the raw reason. */
+/**
+ * A failure as a sentence: the API's code explained, an unreachable server, the server's own
+ * sentence for a rejected form (422), or the raw reason.
+ */
 export function errorMessage(failure: unknown): string {
   if (failure instanceof ApiError) {
-    if (failure.status === 0) return m.error_unreachable();
+    if (failure.status === 0) return "The app cannot be reached; check the connection.";
     const known = BY_CODE[failure.message];
-    if (known) return known();
+    if (known) return known;
+    if (failure.status === 422) return `Not accepted: ${failure.message.replace(/\.$/, "")}.`;
   }
-  return m.error_other({ reason: failure instanceof Error ? failure.message : String(failure) });
+  return `Something went wrong (${failure instanceof Error ? failure.message : String(failure)}).`;
 }

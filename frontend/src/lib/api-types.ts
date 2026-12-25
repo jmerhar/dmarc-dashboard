@@ -14,7 +14,7 @@ export interface paths {
         get?: never;
         /**
          * Update Account
-         * @description Change the user's name, and the language the interface uses for them.
+         * @description Change the user's name.
          */
         put: operations["update_account_api_account_put"];
         post?: never;
@@ -44,7 +44,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/account/test-notification": {
+    "/api/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Alerts
+         * @description Open and acknowledged alerts by default; resolved ones, or all, when asked.
+         */
+        get: operations["list_alerts_api_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/{alert_id}/acknowledge": {
         parameters: {
             query?: never;
             header?: never;
@@ -54,10 +74,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Test Notification
-         * @description Send a notification to NOTIFY_URL, to check it arrives.
+         * Acknowledge
+         * @description Acknowledge an open alert; a resolved one stays resolved.
          */
-        post: operations["test_notification_api_account_test_notification_post"];
+        post: operations["acknowledge_api_alerts__alert_id__acknowledge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/{alert_id}/unacknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unacknowledge
+         * @description Open an acknowledged alert again; it is not notified a second time.
+         */
+        post: operations["unacknowledge_api_alerts__alert_id__unacknowledge_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -275,6 +315,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Domains
+         * @description The names of every domain reports have arrived for.
+         */
+        get: operations["list_domains_api_domains_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/domains/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Domain Detail
+         * @description One domain in depth: figures, senders, readiness, coverage, DNS and its alerts.
+         */
+        get: operations["domain_detail_api_domains__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fetcher": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fetcher Status
+         * @description The mailbox's state, the latest rounds, the latest messages read, and pending requests.
+         */
+        get: operations["fetcher_status_api_fetcher_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fetcher/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Work
+         * @description Ask the fetcher to fetch, or check DNS, at its next tick; one pending request is enough.
+         */
+        post: operations["request_work_api_fetcher_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -295,7 +415,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/notes": {
+    "/api/overview": {
         parameters: {
             query?: never;
             header?: never;
@@ -303,23 +423,99 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Notes
-         * @description This user's notes, the most recently changed first.
+         * Overview
+         * @description Every domain's volume, pass rate, policy, readiness and open alerts.
          */
-        get: operations["list_notes_api_notes_get"];
+        get: operations["overview_api_overview_get"];
         put?: never;
-        /**
-         * Create Note
-         * @description Keep a new note.
-         */
-        post: operations["create_note_api_notes_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/notes/{note_id}": {
+    "/api/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Reports
+         * @description Reports, the most recent first, by domain and reporter when given.
+         */
+        get: operations["list_reports_api_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Report
+         * @description One report: its metadata, the policy the receiver saw, and every record.
+         */
+        get: operations["read_report_api_reports__report_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Report
+         * @description The report's file exactly as it arrived.
+         */
+        get: operations["download_report_api_reports__report_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report Xml
+         * @description The report's XML, decompressed, for reading in the browser.
+         */
+        get: operations["report_xml_api_reports__report_id__xml_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/senders/{key}": {
         parameters: {
             query?: never;
             header?: never;
@@ -328,16 +524,136 @@ export interface paths {
         };
         get?: never;
         /**
-         * Update Note
-         * @description Change a note.
+         * Label Sender
+         * @description Name a sender and say whether it is legitimate; a label with neither is removed.
          */
-        put: operations["update_note_api_notes__note_id__put"];
+        put: operations["label_sender_api_senders__key__put"];
         post?: never;
         /**
-         * Delete Note
-         * @description Delete a note.
+         * Unlabel Sender
+         * @description Forget what was decided about a sender.
          */
-        delete: operations["delete_note_api_notes__note_id__delete"];
+        delete: operations["unlabel_sender_api_senders__key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Settings
+         * @description Everything the settings page shows.
+         */
+        get: operations["read_settings_api_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Alerts
+         * @description Save where alerts go and the thresholds that raise them.
+         */
+        put: operations["save_alerts_api_settings_alerts_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/alerts/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Alerts
+         * @description Send a test notification to ``body``'s URL, or to the saved one.
+         */
+        post: operations["test_alerts_api_settings_alerts_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/enrichment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Enrichment
+         * @description Turn the country, network and name lookups of source addresses on or off.
+         */
+        put: operations["save_enrichment_api_settings_enrichment_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/mailbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Mailbox
+         * @description Save the mailbox, and ask the fetcher to read it at once.
+         */
+        put: operations["save_mailbox_api_settings_mailbox_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/mailbox/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Mailbox
+         * @description Log in to the mailbox ``body`` describes and count its folders, without saving anything.
+         */
+        post: operations["test_mailbox_api_settings_mailbox_test_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -374,6 +690,624 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Advice
+         * @description A finding with a suggestion, in words and as a code with parameters for translation.
+         */
+        Advice: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+        };
+        /** AlertCounts */
+        AlertCounts: {
+            /** Actionable */
+            actionable: number;
+            /** Operational */
+            operational: number;
+            /** Suspicious */
+            suspicious: number;
+        };
+        /** AlertOut */
+        AlertOut: {
+            /** Code */
+            code: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+            /** Domain */
+            domain: string | null;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
+            /** Notified At */
+            notified_at: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * AlertsIn
+         * @description Where alerts go, and when they are raised.
+         */
+        AlertsIn: {
+            /**
+             * Notify Resolved
+             * @default false
+             */
+            notify_resolved: boolean;
+            /** Notify Url */
+            notify_url?: string | null;
+            /** Thresholds */
+            thresholds?: {
+                [key: string]: number;
+            };
+        };
+        /** AlertsOut */
+        AlertsOut: {
+            /** Notify Resolved */
+            notify_resolved: boolean;
+            /** Notify Url */
+            notify_url: string | null;
+            /** Notify Url Set */
+            notify_url_set: boolean;
+            /** Thresholds */
+            thresholds: components["schemas"]["ThresholdOut"][];
+        };
+        /** AuthResultOut */
+        AuthResultOut: {
+            /** Domain */
+            domain: string | null;
+            /** Human Result */
+            human_result: string | null;
+            /** Kind */
+            kind: string;
+            /** Result */
+            result: string;
+            /** Scope */
+            scope: string | null;
+            /** Selector */
+            selector: string | null;
+        };
+        /**
+         * CategoryTotal
+         * @description The failing mail in one category.
+         */
+        CategoryTotal: {
+            /** Category */
+            category: string;
+            /** Forwarding */
+            forwarding: boolean;
+            /** Messages */
+            messages: number;
+            /** Records */
+            records: number;
+            /** Sources */
+            sources: number;
+        };
+        /**
+         * ConnectionTestOut
+         * @description What a connection test found: the folders, or why it could not log in.
+         */
+        ConnectionTestOut: {
+            /**
+             * Auth Failed
+             * @default false
+             */
+            auth_failed: boolean;
+            /** Folders */
+            folders?: components["schemas"]["FolderCountOut"][];
+            /** Ok */
+            ok: boolean;
+            /** Problem */
+            problem?: string | null;
+        };
+        /**
+         * CoreReport
+         * @description Everything dmarc-report prints for the reports in scope.
+         */
+        CoreReport: {
+            /** Actionable */
+            actionable: boolean;
+            /** Aligned Blocked Messages */
+            aligned_blocked_messages: number;
+            /** Auth Error Messages */
+            auth_error_messages: number;
+            /** Countries */
+            countries: components["schemas"]["CountryTotal"][];
+            /** Domains */
+            domains: components["schemas"]["DomainTotals"][];
+            /** Failing Subnet Count */
+            failing_subnet_count: number;
+            /** Failing Subnets */
+            failing_subnets: components["schemas"]["FailingSubnet"][];
+            /** Flags */
+            flags: components["schemas"]["Flag"][];
+            overview: components["schemas"]["Overview"];
+            /** Policies */
+            policies: components["schemas"]["DomainPolicy"][];
+            /** Policy History */
+            policy_history: components["schemas"]["PolicyHistory"][];
+            /** Spoofing Messages */
+            spoofing_messages: number;
+            totals: components["schemas"]["Totals"];
+            /** Unaligned */
+            unaligned: components["schemas"]["UnalignedAuth"][];
+        };
+        /**
+         * CountryTotal
+         * @description Failing volume from one country; None stands for ranges no lookup placed.
+         */
+        CountryTotal: {
+            /** Country */
+            country: string | null;
+            /** Messages */
+            messages: number;
+            /** Ranges */
+            ranges: number;
+        };
+        /**
+         * DayPoint
+         * @description One domain's mail on one day.
+         */
+        DayPoint: {
+            /** Aligned Pass */
+            aligned_pass: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Fail */
+            fail: number;
+            /** Messages */
+            messages: number;
+            /** Quarantine */
+            quarantine: number;
+            /** Reject */
+            reject: number;
+        };
+        /**
+         * Difference
+         * @description A policy field reporters saw with a different value than DNS publishes.
+         */
+        Difference: {
+            /** Field */
+            field: string;
+            /** Published */
+            published: string | number;
+            /** Reported */
+            reported: string | number;
+        };
+        /**
+         * DkimSelector
+         * @description A DKIM selector and signing domain seen on a domain's mail.
+         */
+        DkimSelector: {
+            /** Domain */
+            domain: string;
+            /** Domain Id */
+            domain_id: number;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
+            /** Messages */
+            messages: number;
+            /** Passed */
+            passed: number;
+            /** Selector */
+            selector: string | null;
+            /** Senders */
+            senders: string[];
+            /** Signing Domain */
+            signing_domain: string;
+        };
+        /**
+         * DkimSignature
+         * @description A DKIM signing domain and selector a sender's mail carried.
+         */
+        DkimSignature: {
+            /** Domain */
+            domain: string;
+            /** Messages */
+            messages: number;
+            /** Passed */
+            passed: number;
+            /** Selector */
+            selector: string | null;
+        };
+        /** DnsState */
+        DnsState: {
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * DomainCard
+         * @description One domain on the overview.
+         */
+        DomainCard: {
+            /** Aligned Pass */
+            aligned_pass: number;
+            /** Days */
+            days: components["schemas"]["DayPoint"][];
+            /** Fail */
+            fail: number;
+            /** Last Report End */
+            last_report_end: string | null;
+            /** Messages */
+            messages: number;
+            /** Name */
+            name: string;
+            /** Open Alerts */
+            open_alerts: number;
+            /** Pass Rate */
+            pass_rate: number | null;
+            /** Pct */
+            pct: number | null;
+            /** Policy */
+            policy: string | null;
+            /** Policy Status */
+            policy_status: string | null;
+            /** Readiness */
+            readiness: string | null;
+        };
+        /**
+         * DomainCoverage
+         * @description The reporters of one domain, busiest first.
+         */
+        DomainCoverage: {
+            /** Domain */
+            domain: string;
+            /** Domain Id */
+            domain_id: number;
+            /** Reporters */
+            reporters: components["schemas"]["ReporterCoverage"][];
+        };
+        /**
+         * DomainForwarding
+         * @description One domain's failing mail, split into forwarding, misconfiguration and spoofing.
+         */
+        DomainForwarding: {
+            /** Domain */
+            domain: string;
+            /** Domain Id */
+            domain_id: number;
+            /** Failing */
+            failing: number;
+            /** Forwarded */
+            forwarded: number;
+            /** Spoofing */
+            spoofing: number;
+            /** Unaligned */
+            unaligned: number;
+        };
+        /**
+         * DomainOut
+         * @description Everything known about one domain over the period.
+         */
+        DomainOut: {
+            /** Alerts */
+            alerts: components["schemas"]["AlertOut"][];
+            core: components["schemas"]["CoreReport"];
+            /** Countries */
+            countries: components["schemas"]["CountryTotal"][];
+            coverage: components["schemas"]["DomainCoverage"] | null;
+            /** Days */
+            days: components["schemas"]["DayPoint"][];
+            dns: components["schemas"]["DnsState"] | null;
+            /** Failing Subnets */
+            failing_subnets: components["schemas"]["FailingSubnet"][];
+            forwarding: components["schemas"]["ForwardingReport"];
+            mismatch: components["schemas"]["PolicyMismatch"] | null;
+            /** Name */
+            name: string;
+            readiness: components["schemas"]["DomainReadiness"] | null;
+            /** Selectors */
+            selectors: components["schemas"]["DkimSelector"][];
+            /** Senders */
+            senders: components["schemas"]["SenderSummary"][];
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /** Subdomains */
+            subdomains: components["schemas"]["SubdomainTraffic"][];
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+        };
+        /**
+         * DomainPolicy
+         * @description The policy a domain's latest report saw, with RFC 7489's defaults filled in.
+         */
+        DomainPolicy: {
+            /** Adkim */
+            adkim: string;
+            /** Aspf */
+            aspf: string;
+            /** Domain */
+            domain: string;
+            /** Domain Id */
+            domain_id: number;
+            /** Np */
+            np: string;
+            /** P */
+            p: string;
+            /** Pct */
+            pct: number;
+            /** Reporter */
+            reporter: string;
+            /**
+             * Seen At
+             * Format: date-time
+             */
+            seen_at: string;
+            /** Sp */
+            sp: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * DomainReadiness
+         * @description One domain's readiness to enforce.
+         */
+        DomainReadiness: {
+            /** Domain */
+            domain: string;
+            /** Domain Id */
+            domain_id: number;
+            /** Failing Senders */
+            failing_senders: components["schemas"]["SenderFailure"][];
+            /** Legitimate Aligned */
+            legitimate_aligned: number;
+            /** Legitimate Messages */
+            legitimate_messages: number;
+            /** Legitimate Rate */
+            legitimate_rate: number | null;
+            /** Messages */
+            messages: number;
+            policy: components["schemas"]["Policy"] | null;
+            /** Reasons */
+            reasons: components["schemas"]["Advice"][];
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /** Steps */
+            steps: components["schemas"]["EnforcementStep"][];
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+            /** Verdict */
+            verdict: string;
+        };
+        /**
+         * DomainTotals
+         * @description One domain's messages by DMARC outcome.
+         */
+        DomainTotals: {
+            /** Aligned Pass */
+            aligned_pass: number;
+            /** Domain */
+            domain: string;
+            /** Domain Id */
+            domain_id: number;
+            /** Fail */
+            fail: number;
+            /** Fail Percent */
+            fail_percent: number;
+            /** Messages */
+            messages: number;
+        };
+        /**
+         * EnforcementStep
+         * @description What one policy change would do to the mail seen in the window.
+         */
+        EnforcementStep: {
+            /** Change */
+            change: string;
+            /** Legitimate Messages */
+            legitimate_messages: number;
+            /** Legitimate Senders */
+            legitimate_senders: string[];
+            /** Other Messages */
+            other_messages: number;
+        };
+        /** EnrichmentIn */
+        EnrichmentIn: {
+            /** Geoip Enabled */
+            geoip_enabled: boolean;
+            /** Rdns Enabled */
+            rdns_enabled: boolean;
+        };
+        /** EnrichmentOut */
+        EnrichmentOut: {
+            /** Attribution */
+            attribution: string;
+            /** Geoip Enabled */
+            geoip_enabled: boolean;
+            /** Rdns Enabled */
+            rdns_enabled: boolean;
+        };
+        /**
+         * FailingSubnet
+         * @description A source range that sent mail failing DMARC.
+         */
+        FailingSubnet: {
+            /** Country */
+            country: string | null;
+            /** Messages */
+            messages: number;
+            /** Representative Ip */
+            representative_ip: string;
+            /** Sources */
+            sources: number;
+            /** Subnet */
+            subnet: string;
+        };
+        /** FetcherOut */
+        FetcherOut: {
+            /** Configured */
+            configured: boolean;
+            /** Fetch Interval Minutes */
+            fetch_interval_minutes: number;
+            /** Folders */
+            folders: components["schemas"]["FolderOut"][];
+            /** Mail Checked At */
+            mail_checked_at: string | null;
+            /** Mail Error */
+            mail_error: string | null;
+            /** Mail Status */
+            mail_status: string | null;
+            /** Messages */
+            messages: components["schemas"]["MessageOut"][];
+            /** Pending */
+            pending: string[];
+            /** Runs */
+            runs: components["schemas"]["RunOut"][];
+        };
+        /**
+         * Flag
+         * @description Something worth a person's attention.
+         *
+         *     ``message`` is dmarc-report's wording; ``code`` and ``params`` carry the same for an
+         *     interface that words it itself.
+         */
+        Flag: {
+            /** Category */
+            category: string;
+            /** Code */
+            code: string;
+            /** Domain */
+            domain: string | null;
+            /** Message */
+            message: string;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Severity */
+            severity: string;
+        };
+        /** FolderCountOut */
+        FolderCountOut: {
+            /** Candidates */
+            candidates: number;
+            /** Exists */
+            exists: boolean;
+            /** Folder */
+            folder: string;
+        };
+        /** FolderOut */
+        FolderOut: {
+            /** Folder */
+            folder: string;
+            /** Last Uid */
+            last_uid: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ForwardedSource
+         * @description A source whose failing mail looks forwarded.
+         */
+        ForwardedSource: {
+            /** Category */
+            category: string;
+            /** Domain */
+            domain: string;
+            /** Domain Id */
+            domain_id: number;
+            /** Messages */
+            messages: number;
+            /** Sender Key */
+            sender_key: string;
+            /** Sender Name */
+            sender_name: string;
+            /** Source Ip */
+            source_ip: string;
+        };
+        /**
+         * ForwardingReport
+         * @description The failing mail in scope by category.
+         */
+        ForwardingReport: {
+            /** Categories */
+            categories: components["schemas"]["CategoryTotal"][];
+            /** Domains */
+            domains: components["schemas"]["DomainForwarding"][];
+            /** Failing Messages */
+            failing_messages: number;
+            /** Forwarded Messages */
+            forwarded_messages: number;
+            /** Sources */
+            sources: components["schemas"]["ForwardedSource"][];
+        };
+        /**
+         * Gap
+         * @description Days in a row without a report from a reporter that usually sends one.
+         */
+        Gap: {
+            /** Days */
+            days: number;
+            /**
+             * First
+             * Format: date
+             */
+            first: string;
+            /**
+             * Last
+             * Format: date
+             */
+            last: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -393,6 +1327,22 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** LabelIn */
+        LabelIn: {
+            /** Legitimate */
+            legitimate?: boolean | null;
+            /** Name */
+            name?: string | null;
+        };
+        /** LabelOut */
+        LabelOut: {
+            /** Key */
+            key: string;
+            /** Legitimate */
+            legitimate: boolean | null;
+            /** Name */
+            name: string | null;
+        };
         /** LoginIn */
         LoginIn: {
             /** Login */
@@ -401,56 +1351,166 @@ export interface components {
             password: string;
         };
         /**
+         * MailboxIn
+         * @description The IMAP mailbox reports are read from.
+         */
+        MailboxIn: {
+            /**
+             * After Fetch
+             * @default leave
+             * @enum {string}
+             */
+            after_fetch: "leave" | "read" | "move";
+            /** After Fetch Folder */
+            after_fetch_folder?: string | null;
+            /**
+             * Fetch Interval Minutes
+             * @default 30
+             */
+            fetch_interval_minutes: number;
+            /** Fetch Since */
+            fetch_since?: string | null;
+            /** Folders */
+            folders?: string[];
+            /** Host */
+            host: string;
+            /** Password */
+            password?: string | null;
+            /**
+             * Port
+             * @default 993
+             */
+            port: number;
+            /** Search */
+            search?: string | null;
+            /**
+             * Security
+             * @default tls
+             * @enum {string}
+             */
+            security: "tls" | "starttls";
+            /** Username */
+            username: string;
+        };
+        /**
+         * MailboxOut
+         * @description The mailbox as saved, without its password, and how it answered last.
+         */
+        MailboxOut: {
+            /** After Fetch */
+            after_fetch: string;
+            /** After Fetch Folder */
+            after_fetch_folder: string | null;
+            /** Checked At */
+            checked_at: string | null;
+            /** Configured */
+            configured: boolean;
+            /** Error */
+            error: string | null;
+            /** Fetch Interval Minutes */
+            fetch_interval_minutes: number;
+            /** Fetch Since */
+            fetch_since: string | null;
+            /** Folders */
+            folders: string[];
+            /** Host */
+            host: string | null;
+            /** Password Set */
+            password_set: boolean;
+            /** Port */
+            port: number;
+            /** Search */
+            search: string | null;
+            /** Security */
+            security: string;
+            /** Status */
+            status: string | null;
+            /** Username */
+            username: string | null;
+        };
+        /**
          * Me
          * @description The user logged in, as the interface sees them.
          */
         Me: {
             /** Id */
             id: number;
-            /** Language */
-            language: string | null;
             /** Login */
             login: string;
             /** Name */
             name: string;
-            /** Notifications */
-            notifications: boolean;
         };
         /** MeUpdate */
         MeUpdate: {
-            /** Language */
-            language?: string | null;
             /** Name */
             name: string;
         };
-        /** NoteIn */
-        NoteIn: {
+        /** MessageOut */
+        MessageOut: {
+            /** Detail */
+            detail: string | null;
+            /** Folder */
+            folder: string;
+            /** Outcome */
+            outcome: string;
+            /** Reports */
+            reports: number;
             /**
-             * Body
-             * @default
+             * Seen At
+             * Format: date-time
              */
-            body: string;
-            /** Title */
-            title: string;
+            seen_at: string;
+            /** Subject */
+            subject: string | null;
+            /** Uid */
+            uid: number;
         };
-        /** NoteOut */
-        NoteOut: {
-            /** Body */
-            body: string;
+        /** NotifyTestIn */
+        NotifyTestIn: {
+            /** Notify Url */
+            notify_url?: string | null;
+        };
+        /**
+         * Overview
+         * @description What the reports in scope amount to.
+         */
+        Overview: {
+            /** Domains */
+            domains: string[];
+            /** First Begin */
+            first_begin: string | null;
+            /** Last Begin */
+            last_begin: string | null;
+            /** Messages */
+            messages: number;
+            /** Records */
+            records: number;
+            /** Reporters */
+            reporters: components["schemas"]["ReporterCount"][];
+            /** Reports */
+            reports: number;
+        };
+        /** OverviewOut */
+        OverviewOut: {
+            alerts: components["schemas"]["AlertCounts"];
+            /** Aligned Pass */
+            aligned_pass: number;
+            /** Domains */
+            domains: components["schemas"]["DomainCard"][];
+            /** Messages */
+            messages: number;
+            /** Reports */
+            reports: number;
             /**
-             * Created At
+             * Since
              * Format: date-time
              */
-            created_at: string;
-            /** Id */
-            id: number;
-            /** Title */
-            title: string;
+            since: string;
             /**
-             * Updated At
+             * Until
              * Format: date-time
              */
-            updated_at: string;
+            until: string;
         };
         /**
          * PasskeyIn
@@ -492,6 +1552,407 @@ export interface components {
             /** New */
             new: string;
         };
+        /**
+         * Policy
+         * @description A DMARC policy with RFC 7489's defaults filled in.
+         *
+         *     An absent ``sp`` is ``p`` and an absent ``np`` is ``sp``; reporters differ in which of them
+         *     they echo, and comparing the effective values keeps that difference from reading as a change.
+         */
+        Policy: {
+            /** Adkim */
+            adkim: string;
+            /** Aspf */
+            aspf: string;
+            /** Np */
+            np: string;
+            /** P */
+            p: string;
+            /** Pct */
+            pct: number;
+            /** Sp */
+            sp: string;
+        };
+        /**
+         * PolicyChange
+         * @description A policy as reporters first saw it, and the policy's fields.
+         */
+        PolicyChange: {
+            /** Adkim */
+            adkim: string;
+            /** Aspf */
+            aspf: string;
+            /** Np */
+            np: string;
+            /** P */
+            p: string;
+            /** Pct */
+            pct: number;
+            /** Reporter */
+            reporter: string;
+            /** Signature */
+            signature: string;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /** Sp */
+            sp: string;
+        };
+        /**
+         * PolicyHistory
+         * @description A domain's policy over time: one entry each time the effective policy differs.
+         */
+        PolicyHistory: {
+            /** Changed */
+            changed: boolean;
+            /** Changes */
+            changes: components["schemas"]["PolicyChange"][];
+            /** Domain */
+            domain: string;
+            /** Domain Id */
+            domain_id: number;
+        };
+        /**
+         * PolicyMismatch
+         * @description One domain's reported policy against its published one.
+         */
+        PolicyMismatch: {
+            /** Differences */
+            differences: components["schemas"]["Difference"][];
+            /** Domain */
+            domain: string;
+            /** Domain Id */
+            domain_id: number;
+            /** Mismatch */
+            mismatch: boolean;
+            published: components["schemas"]["Policy"] | null;
+            reported: components["schemas"]["Policy"] | null;
+            /** Reported At */
+            reported_at: string | null;
+            /** Reporter */
+            reporter: string | null;
+            /** Stale Reporters */
+            stale_reporters: string[];
+        };
+        /** RecordOut */
+        RecordOut: {
+            /** Auth Results */
+            auth_results: components["schemas"]["AuthResultOut"][];
+            /** Count */
+            count: number;
+            /** Disposition */
+            disposition: string;
+            /** Dkim */
+            dkim: string | null;
+            /** Envelope From */
+            envelope_from: string | null;
+            /** Envelope To */
+            envelope_to: string | null;
+            /** Header From */
+            header_from: string | null;
+            /** Reasons */
+            reasons: {
+                [key: string]: unknown;
+            }[];
+            /** Source Ip */
+            source_ip: string;
+            /** Spf */
+            spf: string | null;
+        };
+        /** ReportOut */
+        ReportOut: {
+            /** Adkim */
+            adkim: string | null;
+            /** Aligned Pass */
+            aligned_pass: number;
+            /** Aspf */
+            aspf: string | null;
+            /**
+             * Begin
+             * Format: date-time
+             */
+            begin: string;
+            /** Discovery Method */
+            discovery_method: string | null;
+            /** Domain */
+            domain: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Errors */
+            errors: string[];
+            /** Extra Contact Info */
+            extra_contact_info: string | null;
+            /** File Name */
+            file_name: string;
+            /** Fo */
+            fo: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Imported At
+             * Format: date-time
+             */
+            imported_at: string;
+            /** Messages */
+            messages: number;
+            /** Np */
+            np: string | null;
+            /** Org Email */
+            org_email: string | null;
+            /** Org Name */
+            org_name: string;
+            /** P */
+            p: string | null;
+            /** Pct */
+            pct: number | null;
+            /** Record Rows */
+            record_rows: components["schemas"]["RecordOut"][];
+            /** Records */
+            records: number;
+            /** Report Id */
+            report_id: string;
+            /** Source */
+            source: string;
+            /** Sp */
+            sp: string | null;
+            /** Testing */
+            testing: string | null;
+            /** Version */
+            version: string | null;
+        };
+        /**
+         * ReportOverlap
+         * @description Two reports from one reporter whose periods overlap.
+         */
+        ReportOverlap: {
+            /**
+             * Begin
+             * Format: date-time
+             */
+            begin: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Other Report Id */
+            other_report_id: string;
+            /** Report Id */
+            report_id: string;
+            /** Same Range */
+            same_range: boolean;
+        };
+        /** ReportPage */
+        ReportPage: {
+            /** Page */
+            page: number;
+            /** Per Page */
+            per_page: number;
+            /** Reporters */
+            reporters: string[];
+            /** Reports */
+            reports: components["schemas"]["ReportSummary"][];
+            /** Total */
+            total: number;
+        };
+        /** ReportSummary */
+        ReportSummary: {
+            /** Aligned Pass */
+            aligned_pass: number;
+            /**
+             * Begin
+             * Format: date-time
+             */
+            begin: string;
+            /** Domain */
+            domain: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Id */
+            id: number;
+            /**
+             * Imported At
+             * Format: date-time
+             */
+            imported_at: string;
+            /** Messages */
+            messages: number;
+            /** Org Name */
+            org_name: string;
+            /** P */
+            p: string | null;
+            /** Records */
+            records: number;
+            /** Report Id */
+            report_id: string;
+            /** Source */
+            source: string;
+        };
+        /**
+         * ReporterCount
+         * @description How many reports one reporter sent.
+         */
+        ReporterCount: {
+            /** Org Name */
+            org_name: string;
+            /** Reports */
+            reports: number;
+        };
+        /**
+         * ReporterCoverage
+         * @description One reporter's reports on one domain.
+         */
+        ReporterCoverage: {
+            /** Daily */
+            daily: boolean;
+            /**
+             * First Begin
+             * Format: date-time
+             */
+            first_begin: string;
+            /** Gaps */
+            gaps: components["schemas"]["Gap"][];
+            /**
+             * Last Begin
+             * Format: date-time
+             */
+            last_begin: string;
+            /**
+             * Last End
+             * Format: date-time
+             */
+            last_end: string;
+            /** Messages */
+            messages: number;
+            /** Org Name */
+            org_name: string;
+            /** Overlaps */
+            overlaps: components["schemas"]["ReportOverlap"][];
+            /** Regularity */
+            regularity: number;
+            /** Reports */
+            reports: number;
+        };
+        /** RequestIn */
+        RequestIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fetch" | "dns";
+        };
+        /** RunOut */
+        RunOut: {
+            /** Error */
+            error: string | null;
+            /** Failures */
+            failures: number;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: number;
+            /** Messages */
+            messages: number;
+            /** Reports Duplicate */
+            reports_duplicate: number;
+            /** Reports New */
+            reports_new: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Status */
+            status: string;
+            /** Trigger */
+            trigger: string;
+        };
+        /**
+         * SenderFailure
+         * @description A legitimate sender with mail that failed DMARC.
+         */
+        SenderFailure: {
+            /** Failing */
+            failing: number;
+            /** Key */
+            key: string;
+            /** Messages */
+            messages: number;
+            /** Name */
+            name: string;
+        };
+        /**
+         * SenderSummary
+         * @description One sender's mail across the domains in scope.
+         */
+        SenderSummary: {
+            /** Advice */
+            advice: components["schemas"]["Advice"][];
+            /** Aligned Pass */
+            aligned_pass: number;
+            /** Asns */
+            asns: number[];
+            /** Countries */
+            countries: string[];
+            /** Dkim Aligned */
+            dkim_aligned: number;
+            /** Dkim Authenticated */
+            dkim_authenticated: number;
+            /** Dkim Signatures */
+            dkim_signatures: components["schemas"]["DkimSignature"][];
+            /** Domains */
+            domains: string[];
+            /** Envelope Domains */
+            envelope_domains: string[];
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /** Guessed Name */
+            guessed_name: string;
+            /** Header From Domains */
+            header_from_domains: string[];
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Label Name */
+            label_name: string | null;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
+            /** Legitimate */
+            legitimate: boolean | null;
+            /** Messages */
+            messages: number;
+            /** Name */
+            name: string;
+            /** Pass Rate */
+            pass_rate: number | null;
+            /** Sources */
+            sources: number;
+            /** Spf Aligned */
+            spf_aligned: number;
+            /** Spf Authenticated */
+            spf_authenticated: number;
+            /** Spf Domains */
+            spf_domains: string[];
+            /** Unauthenticated */
+            unauthenticated: number;
+            /** Via */
+            via: string;
+        };
         /** SessionOut */
         SessionOut: {
             /**
@@ -514,10 +1975,14 @@ export interface components {
             /** User Agent */
             user_agent: string;
         };
+        /** SettingsOut */
+        SettingsOut: {
+            alerts: components["schemas"]["AlertsOut"];
+            enrichment: components["schemas"]["EnrichmentOut"];
+            mailbox: components["schemas"]["MailboxOut"];
+        };
         /** SetupIn */
         SetupIn: {
-            /** Language */
-            language?: string | null;
             /** Login */
             login: string;
             /** Name */
@@ -532,6 +1997,75 @@ export interface components {
         SetupState: {
             /** Required */
             required: boolean;
+        };
+        /**
+         * SubdomainTraffic
+         * @description Mail with a header-from below the policy domain.
+         */
+        SubdomainTraffic: {
+            /** Aligned Pass */
+            aligned_pass: number;
+            /** Domain */
+            domain: string;
+            /** Domain Id */
+            domain_id: number;
+            /** Header From */
+            header_from: string;
+            /** Messages */
+            messages: number;
+            /** Np */
+            np: string;
+            /** Pass Rate */
+            pass_rate: number | null;
+            /** Sp */
+            sp: string;
+        };
+        /** ThresholdOut */
+        ThresholdOut: {
+            /** Default */
+            default: number;
+            /** Integer */
+            integer: boolean;
+            /** Label */
+            label: string;
+            /** Maximum */
+            maximum: number;
+            /** Minimum */
+            minimum: number;
+            /** Name */
+            name: string;
+            /** Value */
+            value: number;
+        };
+        /**
+         * Totals
+         * @description Messages by DMARC outcome and by what receivers did with them.
+         */
+        Totals: {
+            /** Aligned Pass */
+            aligned_pass: number;
+            /** Dispositions */
+            dispositions: {
+                [key: string]: number;
+            };
+            /** Fail */
+            fail: number;
+            /** Fail Percent */
+            fail_percent: number;
+            /** Messages */
+            messages: number;
+        };
+        /**
+         * UnalignedAuth
+         * @description Messages that authenticated on a domain but failed DMARC alignment.
+         */
+        UnalignedAuth: {
+            /** Auth Domain */
+            auth_domain: string;
+            /** Header From */
+            header_from: string | null;
+            /** Messages */
+            messages: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -619,9 +2153,12 @@ export interface operations {
             };
         };
     };
-    test_notification_api_account_test_notification_post: {
+    list_alerts_api_alerts_get: {
         parameters: {
-            query?: never;
+            query?: {
+                show?: "active" | "resolved" | "all";
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -629,11 +2166,84 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AlertOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acknowledge_api_alerts__alert_id__acknowledge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unacknowledge_api_alerts__alert_id__unacknowledge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -916,6 +2526,113 @@ export interface operations {
             };
         };
     };
+    list_domains_api_domains_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+        };
+    };
+    domain_detail_api_domains__name__get: {
+        parameters: {
+            query?: {
+                /** @description Whole days back from now */
+                days?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fetcher_status_api_fetcher_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FetcherOut"];
+                };
+            };
+        };
+    };
+    request_work_api_fetcher_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -945,9 +2662,12 @@ export interface operations {
             };
         };
     };
-    list_notes_api_notes_get: {
+    overview_api_overview_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Whole days back from now */
+                days?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -960,31 +2680,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NoteOut"][];
-                };
-            };
-        };
-    };
-    create_note_api_notes_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NoteIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NoteOut"];
+                    "application/json": components["schemas"]["OverviewOut"];
                 };
             };
             /** @description Validation Error */
@@ -998,18 +2694,141 @@ export interface operations {
             };
         };
     };
-    update_note_api_notes__note_id__put: {
+    list_reports_api_reports_get: {
+        parameters: {
+            query?: {
+                domain?: string | null;
+                reporter?: string | null;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_report_api_reports__report_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                note_id: number;
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_report_api_reports__report_id__file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_xml_api_reports__report_id__xml_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    label_sender_api_senders__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NoteIn"];
+                "application/json": components["schemas"]["LabelIn"];
             };
         };
         responses: {
@@ -1019,7 +2838,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NoteOut"];
+                    "application/json": components["schemas"]["LabelOut"];
                 };
             };
             /** @description Validation Error */
@@ -1033,12 +2852,12 @@ export interface operations {
             };
         };
     };
-    delete_note_api_notes__note_id__delete: {
+    unlabel_sender_api_senders__key__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                note_id: number;
+                key: string;
             };
             cookie?: never;
         };
@@ -1050,6 +2869,189 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_settings_api_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsOut"];
+                };
+            };
+        };
+    };
+    save_alerts_api_settings_alerts_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_alerts_api_settings_alerts_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotifyTestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_enrichment_api_settings_enrichment_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnrichmentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrichmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_mailbox_api_settings_mailbox_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailboxIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailboxOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_mailbox_api_settings_mailbox_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailboxIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionTestOut"];
+                };
             };
             /** @description Validation Error */
             422: {

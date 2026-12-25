@@ -5,15 +5,23 @@
 
 import { ApiClient, writeHeader } from "@jmerhar/jigkit/api";
 import type { components } from "./api-types";
+import { validationMessage } from "./validation";
 
 export { ApiError } from "@jmerhar/jigkit/api";
 
 type Schemas = components["schemas"];
 export type Me = Schemas["Me"];
-export type Note = Schemas["NoteOut"];
-export type NoteIn = Schemas["NoteIn"];
 export type Passkey = Schemas["PasskeyOut"];
 export type SessionOut = Schemas["SessionOut"];
+export type Settings = Schemas["SettingsOut"];
+export type MailboxIn = Schemas["MailboxIn"];
+export type Mailbox = Schemas["MailboxOut"];
+export type ConnectionTest = Schemas["ConnectionTestOut"];
+export type AlertsIn = Schemas["AlertsIn"];
+export type Alerts = Schemas["AlertsOut"];
+export type Threshold = Schemas["ThresholdOut"];
+export type EnrichmentIn = Schemas["EnrichmentIn"];
+export type Enrichment = Schemas["EnrichmentOut"];
 
 /** The header every write carries; the API refuses a write without it. */
 export const WRITE_HEADER = writeHeader("dmarc-dashboard");
@@ -21,7 +29,7 @@ export const WRITE_HEADER = writeHeader("dmarc-dashboard");
 /** One method per endpoint, on jigkit's client: JSON in and out, and failures as ApiError. */
 export class Api extends ApiClient {
   constructor(base = "/api", fetcher?: typeof fetch) {
-    super({ base, fetcher, writeHeader: WRITE_HEADER });
+    super({ base, fetcher, writeHeader: WRITE_HEADER, invalid: validationMessage });
   }
 
   setupState = () => this.request<Schemas["SetupState"]>("GET", "/setup");
@@ -33,7 +41,6 @@ export class Api extends ApiClient {
   updateAccount = (body: Schemas["MeUpdate"]) => this.request<Me>("PUT", "/account", body);
   changePassword = (current: string, next: string) =>
     this.request<void>("PUT", "/account/password", { current, new: next });
-  testNotification = () => this.request<void>("POST", "/account/test-notification");
 
   passkeys = () => this.request<Passkey[]>("GET", "/auth/passkeys");
   passkeyOptions = () => this.request<Record<string, unknown>>("POST", "/auth/passkeys/options");
@@ -43,8 +50,11 @@ export class Api extends ApiClient {
   passkeyLoginOptions = () => this.request<Record<string, unknown>>("POST", "/auth/passkey-login/options");
   passkeyLogIn = (credential: unknown) => this.request<Me>("POST", "/auth/passkey-login", { credential });
 
-  notes = () => this.request<Note[]>("GET", "/notes");
-  createNote = (body: NoteIn) => this.request<Note>("POST", "/notes", body);
-  updateNote = (id: number, body: NoteIn) => this.request<Note>("PUT", `/notes/${id}`, body);
-  deleteNote = (id: number) => this.request<void>("DELETE", `/notes/${id}`);
+  settings = () => this.request<Settings>("GET", "/settings");
+  saveMailbox = (body: MailboxIn) => this.request<Mailbox>("PUT", "/settings/mailbox", body);
+  testMailbox = (body: MailboxIn) => this.request<ConnectionTest>("POST", "/settings/mailbox/test", body);
+  saveAlerts = (body: AlertsIn) => this.request<Alerts>("PUT", "/settings/alerts", body);
+  /** Sends a test notification to `url`, or to the saved URL when it is null. */
+  testAlerts = (url: string | null) => this.request<void>("POST", "/settings/alerts/test", { notify_url: url });
+  saveEnrichment = (body: EnrichmentIn) => this.request<Enrichment>("PUT", "/settings/enrichment", body);
 }

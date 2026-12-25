@@ -107,9 +107,17 @@ def resolve(overrides: Mapping[str, Any]) -> dict[str, float]:
 
 
 def describe_thresholds(overrides: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Each threshold for the settings page: name, label, value in force and default."""
+    """Each threshold for the settings page: what it is, its value in force and its bounds."""
     values = resolve(overrides)
     return [
-        {"name": t.name, "label": t.label, "value": values[t.name], "default": t.default}
+        {
+            "name": t.name,
+            "label": t.label,
+            "value": values[t.name],
+            "default": t.default,
+            "minimum": t.minimum,
+            "maximum": t.maximum,
+            "integer": t.integer,
+        }
         for t in THRESHOLDS
     ]

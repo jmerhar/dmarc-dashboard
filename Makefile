@@ -87,4 +87,4 @@ release: ## Cut a release: make release V=X.Y.Z (commits and tags; pushing publi
 
 clean: ## Remove test, coverage and build output
 	rm -rf backend/htmlcov backend/coverage.json backend/coverage.xml backend/.coverage* \
-		backend/junit backend/.pytest_cache frontend/coverage frontend/dist frontend/src/paraglide
+		backend/junit backend/.pytest_cache frontend/coverage frontend/dist

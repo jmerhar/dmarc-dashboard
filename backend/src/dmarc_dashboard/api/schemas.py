@@ -151,6 +151,10 @@ class ThresholdOut(BaseModel):
     label: str
     value: float
     default: float
+    minimum: float
+    maximum: float
+    #: Whether only whole numbers make sense.
+    integer: bool
 
 
 class AlertsOut(BaseModel):

@@ -43,4 +43,7 @@ def test_each_threshold_is_described_with_its_default() -> None:
         "label": baseline["label"],
         "value": 21,
         "default": 14,
+        "minimum": 3,
+        "maximum": 90,
+        "integer": True,
     }

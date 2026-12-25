@@ -1,8 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import App from "./App.svelte";
-import { LANGUAGE_KEY } from "./lib/language";
-import { ME, fakeApi, fakeAuthenticator, refuse } from "./testing";
+import { ME, NO_MAILBOX, fakeApi, fakeAuthenticator, refuse, settings } from "./testing";
 
 afterEach(() => {
   localStorage.clear();
@@ -17,8 +16,13 @@ async function fill(label: string | RegExp, value: string): Promise<void> {
 }
 
 describe("starting", () => {
-  it("asks for the first account on a new installation, and opens the notes once made", async () => {
-    const { api, calls } = fakeApi({ "GET /setup": { required: true }, "POST /setup": ME, "GET /notes": [] });
+  it("runs the setup wizard on a new installation, and opens the overview once done", async () => {
+    location.hash = "#/account";
+    const { api, calls } = fakeApi({
+      "GET /setup": { required: true },
+      "POST /setup": ME,
+      "GET /settings": settings({ mailbox: NO_MAILBOX }),
+    });
     render(App, { api, authenticator: fakeAuthenticator() });
 
     await screen.findByRole("heading", { name: "Welcome" });
@@ -26,13 +30,18 @@ describe("starting", () => {
     await fill("Username", "ana");
     await fill(/^Password/, "correct horse battery");
     await fireEvent.submit((await screen.findByRole("button", { name: "Create the account" })).closest("form")!);
+    await fireEvent.click(await screen.findByRole("button", { name: "Skip for now" }));
+    await screen.findByRole("heading", { name: "Alerts" });
+    await fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
 
-    expect(await screen.findByRole("heading", { name: "Notes" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(location.hash).toBe("#/");
+    expect(screen.getByRole("button", { name: /^Ana/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Set it up" })).toHaveAttribute("href", "#/settings");
     expect(calls.find((call) => call.path === "/setup" && call.method === "POST")!.body).toEqual({
       name: "Ana",
       login: "ana",
       password: "correct horse battery",
-      language: null,
     });
   });
 
@@ -41,7 +50,7 @@ describe("starting", () => {
       "GET /setup": { required: false },
       "GET /auth/me": refuse(401, "not_authenticated"),
       "POST /auth/login": ME,
-      "GET /notes": [],
+      "GET /settings": settings(),
     });
     render(App, { api, authenticator: fakeAuthenticator() });
 
@@ -49,7 +58,7 @@ describe("starting", () => {
     await fill("Username", "ana");
     await fill("Password", "correct horse battery");
     await fireEvent.submit(screen.getByRole("button", { name: "Log in" }).closest("form")!);
-    expect(await screen.findByRole("heading", { name: "Notes" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
 
     await openMenu("Ana");
     await fireEvent.click(screen.getByRole("button", { name: "Log out" }));
@@ -61,7 +70,7 @@ describe("starting", () => {
       "GET /setup": { required: false },
       "GET /auth/me": refuse(401, "not_authenticated"),
       "POST /auth/login": ME,
-      "GET /notes": [],
+      "GET /settings": settings(),
     });
     render(App, { api, authenticator: fakeAuthenticator({ builtIn: async () => true }) });
 
@@ -74,49 +83,32 @@ describe("starting", () => {
   });
 
   it("opens straight away for a browser already logged in, and moves between pages", async () => {
-    const { api } = fakeApi({ "GET /setup": { required: false }, "GET /auth/me": ME, "GET /notes": [], "GET /auth/passkeys": [] });
+    const { api } = fakeApi({ "GET /setup": { required: false }, "GET /auth/me": ME, "GET /settings": settings(), "GET /auth/passkeys": [] });
     render(App, { api, authenticator: fakeAuthenticator() });
 
-    await screen.findByRole("heading", { name: "Notes" });
-    expect(screen.getByRole("link", { name: "Notes" })).toHaveAttribute("aria-current", "page");
+    await screen.findByRole("heading", { name: "Overview" });
+    expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
     await openMenu("Ana");
     await fireEvent.click(screen.getByRole("link", { name: "Account" }));
     expect(await screen.findByRole("heading", { name: "Account" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Ana/ })).toHaveClass("current");
-    await fireEvent.click(screen.getByRole("link", { name: "Notes" }));
-    expect(await screen.findByRole("heading", { name: "Notes" })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+    await fireEvent.click(screen.getByRole("link", { name: "Overview" }));
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
   });
 
-  it("switches the theme and the language from the account's menu", async () => {
-    const reload = vi.fn();
-    const { api, calls } = fakeApi({
-      "GET /setup": { required: false },
-      "GET /auth/me": ME,
-      "GET /notes": [],
-      "PUT /account": { ...ME, language: "pt-PT" },
-    });
-    render(App, { api, authenticator: fakeAuthenticator(), reload });
+  it("switches the theme from the account's menu", async () => {
+    const { api } = fakeApi({ "GET /setup": { required: false }, "GET /auth/me": ME, "GET /settings": settings() });
+    render(App, { api, authenticator: fakeAuthenticator() });
     await openMenu("Ana");
 
+    expect(screen.queryByRole("button", { name: "As the browser" })).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Dark" }));
     expect(document.documentElement.dataset.theme).toBe("dark");
     await fireEvent.click(screen.getByRole("button", { name: "As the device" }));
     expect(document.documentElement.dataset.theme).toBeUndefined();
-
-    await fireEvent.click(screen.getByRole("button", { name: "As the browser" }));
-    expect(calls.some((call) => call.method === "PUT")).toBe(false);
-    await fireEvent.click(screen.getByRole("button", { name: "PT" }));
-    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
-    expect(calls.find((call) => call.method === "PUT")!.body).toEqual({ name: "Ana", language: "pt-PT" });
-  });
-
-  it("follows the language saved on the account", async () => {
-    const reload = vi.fn();
-    const { api } = fakeApi({ "GET /setup": { required: false }, "GET /auth/me": { ...ME, language: "pt-PT" } });
-    render(App, { api, authenticator: fakeAuthenticator(), reload });
-
-    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
-    expect(localStorage.getItem(LANGUAGE_KEY)).toBe("pt-PT");
   });
 
   it("says why it could not start", async () => {
@@ -135,11 +127,11 @@ describe("starting", () => {
       "POST /auth/login": ME,
       "POST /auth/passkeys/options": { challenge: "r" },
       "POST /auth/passkeys": { id: 1, label: "Mac", created_at: "2026-10-18T14:05:00Z", last_used_at: null },
-      "GET /notes": [],
+      "GET /settings": settings(),
     });
     const { unmount } = render(App, { api, authenticator: fakeAuthenticator() });
     await fireEvent.click(await screen.findByRole("button", { name: "Log in with a passkey" }));
-    expect(await screen.findByRole("heading", { name: "Notes" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     expect(calls.find((call) => call.path === "/auth/passkey-login")!.body).toEqual({ credential: { pressed: true } });
     unmount();
     localStorage.clear();
@@ -158,28 +150,13 @@ describe("starting", () => {
     const { api } = fakeApi({
       "GET /setup": { required: false },
       "GET /auth/me": ME,
-      "GET /notes": [],
+      "GET /settings": settings(),
       "POST /auth/logout": refuse(500, "boom"),
     });
     render(App, { api, authenticator: fakeAuthenticator() });
     await openMenu("Ana");
     await fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
     expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
-  });
-
-  it("follows the account's language after logging in", async () => {
-    const reload = vi.fn();
-    const { api } = fakeApi({
-      "GET /setup": { required: false },
-      "GET /auth/me": refuse(401, "not_authenticated"),
-      "POST /auth/login": { ...ME, language: "pt-PT" },
-    });
-    render(App, { api, authenticator: fakeAuthenticator(), reload });
-    await screen.findByRole("heading", { name: "Log in" });
-    await fill("Username", "ana");
-    await fill("Password", "correct horse battery");
-    await fireEvent.submit(screen.getByRole("button", { name: "Log in" }).closest("form")!);
-    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
   });
 
   it("says why setup or a login failed", async () => {
@@ -207,7 +184,7 @@ describe("starting", () => {
       "GET /auth/me": refuse(401, "not_authenticated"),
       "POST /auth/login": ME,
       "POST /auth/passkeys/options": refuse(400, "passkey_expired"),
-      "GET /notes": [],
+      "GET /settings": settings(),
     });
     render(App, { api, authenticator: fakeAuthenticator({ builtIn: async () => true }) });
     await screen.findByRole("heading", { name: "Log in" });

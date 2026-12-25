@@ -7,9 +7,6 @@ __pycache__/
 # Node
 node_modules/
 frontend/dist/
-# Paraglide's compiled messages, generated on every build and test run
-frontend/src/paraglide/
-
 # Runtime state: the database
 data/
 

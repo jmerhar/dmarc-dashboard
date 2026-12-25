@@ -1,6 +1,1612 @@
 {
   "components": {
     "schemas": {
+      "Advice": {
+        "description": "A finding with a suggestion, in words and as a code with parameters for translation.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "params"
+        ],
+        "title": "Advice",
+        "type": "object"
+      },
+      "AlertCounts": {
+        "properties": {
+          "actionable": {
+            "title": "Actionable",
+            "type": "integer"
+          },
+          "operational": {
+            "title": "Operational",
+            "type": "integer"
+          },
+          "suspicious": {
+            "title": "Suspicious",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actionable",
+          "suspicious",
+          "operational"
+        ],
+        "title": "AlertCounts",
+        "type": "object"
+      },
+      "AlertOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "first_seen": {
+            "format": "date-time",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "notified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notified At"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "code",
+          "domain",
+          "title",
+          "details",
+          "status",
+          "first_seen",
+          "last_seen",
+          "resolved_at",
+          "notified_at"
+        ],
+        "title": "AlertOut",
+        "type": "object"
+      },
+      "AlertsIn": {
+        "description": "Where alerts go, and when they are raised.",
+        "properties": {
+          "notify_resolved": {
+            "default": false,
+            "title": "Notify Resolved",
+            "type": "boolean"
+          },
+          "notify_url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify Url"
+          },
+          "thresholds": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Thresholds",
+            "type": "object"
+          }
+        },
+        "title": "AlertsIn",
+        "type": "object"
+      },
+      "AlertsOut": {
+        "properties": {
+          "notify_resolved": {
+            "title": "Notify Resolved",
+            "type": "boolean"
+          },
+          "notify_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify Url"
+          },
+          "notify_url_set": {
+            "title": "Notify Url Set",
+            "type": "boolean"
+          },
+          "thresholds": {
+            "items": {
+              "$ref": "#/components/schemas/ThresholdOut"
+            },
+            "title": "Thresholds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "notify_url",
+          "notify_url_set",
+          "notify_resolved",
+          "thresholds"
+        ],
+        "title": "AlertsOut",
+        "type": "object"
+      },
+      "AuthResultOut": {
+        "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "human_result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Human Result"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "selector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selector"
+          }
+        },
+        "required": [
+          "kind",
+          "domain",
+          "result",
+          "selector",
+          "scope",
+          "human_result"
+        ],
+        "title": "AuthResultOut",
+        "type": "object"
+      },
+      "CategoryTotal": {
+        "description": "The failing mail in one category.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "forwarding": {
+            "title": "Forwarding",
+            "type": "boolean"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category",
+          "forwarding",
+          "messages",
+          "records",
+          "sources"
+        ],
+        "title": "CategoryTotal",
+        "type": "object"
+      },
+      "ConnectionTestOut": {
+        "description": "What a connection test found: the folders, or why it could not log in.",
+        "properties": {
+          "auth_failed": {
+            "default": false,
+            "title": "Auth Failed",
+            "type": "boolean"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/FolderCountOut"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "ConnectionTestOut",
+        "type": "object"
+      },
+      "CoreReport": {
+        "description": "Everything dmarc-report prints for the reports in scope.",
+        "properties": {
+          "actionable": {
+            "title": "Actionable",
+            "type": "boolean"
+          },
+          "aligned_blocked_messages": {
+            "title": "Aligned Blocked Messages",
+            "type": "integer"
+          },
+          "auth_error_messages": {
+            "title": "Auth Error Messages",
+            "type": "integer"
+          },
+          "countries": {
+            "items": {
+              "$ref": "#/components/schemas/CountryTotal"
+            },
+            "title": "Countries",
+            "type": "array"
+          },
+          "domains": {
+            "items": {
+              "$ref": "#/components/schemas/DomainTotals"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "failing_subnet_count": {
+            "title": "Failing Subnet Count",
+            "type": "integer"
+          },
+          "failing_subnets": {
+            "items": {
+              "$ref": "#/components/schemas/FailingSubnet"
+            },
+            "title": "Failing Subnets",
+            "type": "array"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/Flag"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "overview": {
+            "$ref": "#/components/schemas/Overview"
+          },
+          "policies": {
+            "items": {
+              "$ref": "#/components/schemas/DomainPolicy"
+            },
+            "title": "Policies",
+            "type": "array"
+          },
+          "policy_history": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyHistory"
+            },
+            "title": "Policy History",
+            "type": "array"
+          },
+          "spoofing_messages": {
+            "title": "Spoofing Messages",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/Totals"
+          },
+          "unaligned": {
+            "items": {
+              "$ref": "#/components/schemas/UnalignedAuth"
+            },
+            "title": "Unaligned",
+            "type": "array"
+          }
+        },
+        "required": [
+          "overview",
+          "totals",
+          "policies",
+          "policy_history",
+          "domains",
+          "unaligned",
+          "auth_error_messages",
+          "aligned_blocked_messages",
+          "spoofing_messages",
+          "failing_subnet_count",
+          "failing_subnets",
+          "countries",
+          "flags",
+          "actionable"
+        ],
+        "title": "CoreReport",
+        "type": "object"
+      },
+      "CountryTotal": {
+        "description": "Failing volume from one country; None stands for ranges no lookup placed.",
+        "properties": {
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "ranges": {
+            "title": "Ranges",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "country",
+          "messages",
+          "ranges"
+        ],
+        "title": "CountryTotal",
+        "type": "object"
+      },
+      "DayPoint": {
+        "description": "One domain's mail on one day.",
+        "properties": {
+          "aligned_pass": {
+            "title": "Aligned Pass",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "fail": {
+            "title": "Fail",
+            "type": "integer"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "quarantine": {
+            "title": "Quarantine",
+            "type": "integer"
+          },
+          "reject": {
+            "title": "Reject",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "messages",
+          "aligned_pass",
+          "fail",
+          "quarantine",
+          "reject"
+        ],
+        "title": "DayPoint",
+        "type": "object"
+      },
+      "Difference": {
+        "description": "A policy field reporters saw with a different value than DNS publishes.",
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Published"
+          },
+          "reported": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Reported"
+          }
+        },
+        "required": [
+          "field",
+          "reported",
+          "published"
+        ],
+        "title": "Difference",
+        "type": "object"
+      },
+      "DkimSelector": {
+        "description": "A DKIM selector and signing domain seen on a domain's mail.",
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "integer"
+          },
+          "first_seen": {
+            "format": "date-time",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "selector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selector"
+          },
+          "senders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Senders",
+            "type": "array"
+          },
+          "signing_domain": {
+            "title": "Signing Domain",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain_id",
+          "domain",
+          "selector",
+          "signing_domain",
+          "first_seen",
+          "last_seen",
+          "messages",
+          "passed",
+          "senders"
+        ],
+        "title": "DkimSelector",
+        "type": "object"
+      },
+      "DkimSignature": {
+        "description": "A DKIM signing domain and selector a sender's mail carried.",
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "selector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selector"
+          }
+        },
+        "required": [
+          "domain",
+          "selector",
+          "messages",
+          "passed"
+        ],
+        "title": "DkimSignature",
+        "type": "object"
+      },
+      "DnsState": {
+        "properties": {
+          "changes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          }
+        },
+        "required": [
+          "checked_at",
+          "result",
+          "changes"
+        ],
+        "title": "DnsState",
+        "type": "object"
+      },
+      "DomainCard": {
+        "description": "One domain on the overview.",
+        "properties": {
+          "aligned_pass": {
+            "title": "Aligned Pass",
+            "type": "integer"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayPoint"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "fail": {
+            "title": "Fail",
+            "type": "integer"
+          },
+          "last_report_end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Report End"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "open_alerts": {
+            "title": "Open Alerts",
+            "type": "integer"
+          },
+          "pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Rate"
+          },
+          "pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy"
+          },
+          "policy_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Status"
+          },
+          "readiness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness"
+          }
+        },
+        "required": [
+          "name",
+          "messages",
+          "aligned_pass",
+          "fail",
+          "pass_rate",
+          "policy",
+          "pct",
+          "policy_status",
+          "readiness",
+          "open_alerts",
+          "last_report_end",
+          "days"
+        ],
+        "title": "DomainCard",
+        "type": "object"
+      },
+      "DomainCoverage": {
+        "description": "The reporters of one domain, busiest first.",
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "integer"
+          },
+          "reporters": {
+            "items": {
+              "$ref": "#/components/schemas/ReporterCoverage"
+            },
+            "title": "Reporters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "domain_id",
+          "domain",
+          "reporters"
+        ],
+        "title": "DomainCoverage",
+        "type": "object"
+      },
+      "DomainForwarding": {
+        "description": "One domain's failing mail, split into forwarding, misconfiguration and spoofing.",
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "integer"
+          },
+          "failing": {
+            "title": "Failing",
+            "type": "integer"
+          },
+          "forwarded": {
+            "title": "Forwarded",
+            "type": "integer"
+          },
+          "spoofing": {
+            "title": "Spoofing",
+            "type": "integer"
+          },
+          "unaligned": {
+            "title": "Unaligned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "domain_id",
+          "domain",
+          "failing",
+          "forwarded",
+          "unaligned",
+          "spoofing"
+        ],
+        "title": "DomainForwarding",
+        "type": "object"
+      },
+      "DomainOut": {
+        "description": "Everything known about one domain over the period.",
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/AlertOut"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "core": {
+            "$ref": "#/components/schemas/CoreReport"
+          },
+          "countries": {
+            "items": {
+              "$ref": "#/components/schemas/CountryTotal"
+            },
+            "title": "Countries",
+            "type": "array"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DomainCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayPoint"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "dns": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DnsState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failing_subnets": {
+            "items": {
+              "$ref": "#/components/schemas/FailingSubnet"
+            },
+            "title": "Failing Subnets",
+            "type": "array"
+          },
+          "forwarding": {
+            "$ref": "#/components/schemas/ForwardingReport"
+          },
+          "mismatch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyMismatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "readiness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DomainReadiness"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selectors": {
+            "items": {
+              "$ref": "#/components/schemas/DkimSelector"
+            },
+            "title": "Selectors",
+            "type": "array"
+          },
+          "senders": {
+            "items": {
+              "$ref": "#/components/schemas/SenderSummary"
+            },
+            "title": "Senders",
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "subdomains": {
+            "items": {
+              "$ref": "#/components/schemas/SubdomainTraffic"
+            },
+            "title": "Subdomains",
+            "type": "array"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "since",
+          "until",
+          "core",
+          "days",
+          "senders",
+          "forwarding",
+          "readiness",
+          "coverage",
+          "subdomains",
+          "selectors",
+          "failing_subnets",
+          "countries",
+          "dns",
+          "mismatch",
+          "alerts"
+        ],
+        "title": "DomainOut",
+        "type": "object"
+      },
+      "DomainPolicy": {
+        "description": "The policy a domain's latest report saw, with RFC 7489's defaults filled in.",
+        "properties": {
+          "adkim": {
+            "title": "Adkim",
+            "type": "string"
+          },
+          "aspf": {
+            "title": "Aspf",
+            "type": "string"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "integer"
+          },
+          "np": {
+            "title": "Np",
+            "type": "string"
+          },
+          "p": {
+            "title": "P",
+            "type": "string"
+          },
+          "pct": {
+            "title": "Pct",
+            "type": "integer"
+          },
+          "reporter": {
+            "title": "Reporter",
+            "type": "string"
+          },
+          "seen_at": {
+            "format": "date-time",
+            "title": "Seen At",
+            "type": "string"
+          },
+          "sp": {
+            "title": "Sp",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain_id",
+          "domain",
+          "p",
+          "sp",
+          "np",
+          "pct",
+          "adkim",
+          "aspf",
+          "status",
+          "seen_at",
+          "reporter"
+        ],
+        "title": "DomainPolicy",
+        "type": "object"
+      },
+      "DomainReadiness": {
+        "description": "One domain's readiness to enforce.",
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "integer"
+          },
+          "failing_senders": {
+            "items": {
+              "$ref": "#/components/schemas/SenderFailure"
+            },
+            "title": "Failing Senders",
+            "type": "array"
+          },
+          "legitimate_aligned": {
+            "title": "Legitimate Aligned",
+            "type": "integer"
+          },
+          "legitimate_messages": {
+            "title": "Legitimate Messages",
+            "type": "integer"
+          },
+          "legitimate_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legitimate Rate"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Policy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/Advice"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/EnforcementStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain_id",
+          "domain",
+          "since",
+          "until",
+          "policy",
+          "messages",
+          "legitimate_messages",
+          "legitimate_aligned",
+          "legitimate_rate",
+          "steps",
+          "failing_senders",
+          "verdict",
+          "reasons"
+        ],
+        "title": "DomainReadiness",
+        "type": "object"
+      },
+      "DomainTotals": {
+        "description": "One domain's messages by DMARC outcome.",
+        "properties": {
+          "aligned_pass": {
+            "title": "Aligned Pass",
+            "type": "integer"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "integer"
+          },
+          "fail": {
+            "title": "Fail",
+            "type": "integer"
+          },
+          "fail_percent": {
+            "title": "Fail Percent",
+            "type": "integer"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "domain_id",
+          "domain",
+          "messages",
+          "aligned_pass",
+          "fail",
+          "fail_percent"
+        ],
+        "title": "DomainTotals",
+        "type": "object"
+      },
+      "EnforcementStep": {
+        "description": "What one policy change would do to the mail seen in the window.",
+        "properties": {
+          "change": {
+            "title": "Change",
+            "type": "string"
+          },
+          "legitimate_messages": {
+            "title": "Legitimate Messages",
+            "type": "integer"
+          },
+          "legitimate_senders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Legitimate Senders",
+            "type": "array"
+          },
+          "other_messages": {
+            "title": "Other Messages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "change",
+          "legitimate_messages",
+          "other_messages",
+          "legitimate_senders"
+        ],
+        "title": "EnforcementStep",
+        "type": "object"
+      },
+      "EnrichmentIn": {
+        "properties": {
+          "geoip_enabled": {
+            "title": "Geoip Enabled",
+            "type": "boolean"
+          },
+          "rdns_enabled": {
+            "title": "Rdns Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "geoip_enabled",
+          "rdns_enabled"
+        ],
+        "title": "EnrichmentIn",
+        "type": "object"
+      },
+      "EnrichmentOut": {
+        "properties": {
+          "attribution": {
+            "title": "Attribution",
+            "type": "string"
+          },
+          "geoip_enabled": {
+            "title": "Geoip Enabled",
+            "type": "boolean"
+          },
+          "rdns_enabled": {
+            "title": "Rdns Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "geoip_enabled",
+          "rdns_enabled",
+          "attribution"
+        ],
+        "title": "EnrichmentOut",
+        "type": "object"
+      },
+      "FailingSubnet": {
+        "description": "A source range that sent mail failing DMARC.",
+        "properties": {
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "representative_ip": {
+            "title": "Representative Ip",
+            "type": "string"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "integer"
+          },
+          "subnet": {
+            "title": "Subnet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subnet",
+          "messages",
+          "representative_ip",
+          "country",
+          "sources"
+        ],
+        "title": "FailingSubnet",
+        "type": "object"
+      },
+      "FetcherOut": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "fetch_interval_minutes": {
+            "title": "Fetch Interval Minutes",
+            "type": "integer"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/FolderOut"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "mail_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mail Checked At"
+          },
+          "mail_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mail Error"
+          },
+          "mail_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mail Status"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/MessageOut"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "pending": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunOut"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "configured",
+          "mail_status",
+          "mail_error",
+          "mail_checked_at",
+          "fetch_interval_minutes",
+          "pending",
+          "runs",
+          "messages",
+          "folders"
+        ],
+        "title": "FetcherOut",
+        "type": "object"
+      },
+      "Flag": {
+        "description": "Something worth a person's attention.\n\n``message`` is dmarc-report's wording; ``code`` and ``params`` carry the same for an\ninterface that words it itself.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "severity",
+          "code",
+          "message",
+          "domain",
+          "params"
+        ],
+        "title": "Flag",
+        "type": "object"
+      },
+      "FolderCountOut": {
+        "properties": {
+          "candidates": {
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "exists",
+          "candidates"
+        ],
+        "title": "FolderCountOut",
+        "type": "object"
+      },
+      "FolderOut": {
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "last_uid": {
+            "title": "Last Uid",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "last_uid",
+          "updated_at"
+        ],
+        "title": "FolderOut",
+        "type": "object"
+      },
+      "ForwardedSource": {
+        "description": "A source whose failing mail looks forwarded.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "integer"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "sender_key": {
+            "title": "Sender Key",
+            "type": "string"
+          },
+          "sender_name": {
+            "title": "Sender Name",
+            "type": "string"
+          },
+          "source_ip": {
+            "title": "Source Ip",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain_id",
+          "domain",
+          "source_ip",
+          "sender_key",
+          "sender_name",
+          "category",
+          "messages"
+        ],
+        "title": "ForwardedSource",
+        "type": "object"
+      },
+      "ForwardingReport": {
+        "description": "The failing mail in scope by category.",
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryTotal"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "domains": {
+            "items": {
+              "$ref": "#/components/schemas/DomainForwarding"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "failing_messages": {
+            "title": "Failing Messages",
+            "type": "integer"
+          },
+          "forwarded_messages": {
+            "title": "Forwarded Messages",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ForwardedSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "failing_messages",
+          "forwarded_messages",
+          "categories",
+          "domains",
+          "sources"
+        ],
+        "title": "ForwardingReport",
+        "type": "object"
+      },
+      "Gap": {
+        "description": "Days in a row without a report from a reporter that usually sends one.",
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "first": {
+            "format": "date",
+            "title": "First",
+            "type": "string"
+          },
+          "last": {
+            "format": "date",
+            "title": "Last",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first",
+          "last",
+          "days"
+        ],
+        "title": "Gap",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -50,6 +1656,72 @@
         "title": "Health",
         "type": "object"
       },
+      "LabelIn": {
+        "properties": {
+          "legitimate": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legitimate"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "LabelIn",
+        "type": "object"
+      },
+      "LabelOut": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "legitimate": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legitimate"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "legitimate"
+        ],
+        "title": "LabelOut",
+        "type": "object"
+      },
       "LoginIn": {
         "properties": {
           "login": {
@@ -70,14 +1742,129 @@
         "title": "LoginIn",
         "type": "object"
       },
-      "Me": {
-        "description": "The user logged in, as the interface sees them.",
+      "MailboxIn": {
+        "description": "The IMAP mailbox reports are read from.",
         "properties": {
-          "id": {
-            "title": "Id",
+          "after_fetch": {
+            "default": "leave",
+            "enum": [
+              "leave",
+              "read",
+              "move"
+            ],
+            "title": "After Fetch",
+            "type": "string"
+          },
+          "after_fetch_folder": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Fetch Folder"
+          },
+          "fetch_interval_minutes": {
+            "default": 30,
+            "maximum": 1440.0,
+            "minimum": 5.0,
+            "title": "Fetch Interval Minutes",
             "type": "integer"
           },
-          "language": {
+          "fetch_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetch Since"
+          },
+          "folders": {
+            "items": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Folders",
+            "type": "array"
+          },
+          "host": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Host",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "port": {
+            "default": 993,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search"
+          },
+          "security": {
+            "default": "tls",
+            "enum": [
+              "tls",
+              "starttls"
+            ],
+            "title": "Security",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "username"
+        ],
+        "title": "MailboxIn",
+        "type": "object"
+      },
+      "MailboxOut": {
+        "description": "The mailbox as saved, without its password, and how it answered last.",
+        "properties": {
+          "after_fetch": {
+            "title": "After Fetch",
+            "type": "string"
+          },
+          "after_fetch_folder": {
             "anyOf": [
               {
                 "type": "string"
@@ -86,7 +1873,141 @@
                 "type": "null"
               }
             ],
-            "title": "Language"
+            "title": "After Fetch Folder"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "fetch_interval_minutes": {
+            "title": "Fetch Interval Minutes",
+            "type": "integer"
+          },
+          "fetch_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetch Since"
+          },
+          "folders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "password_set": {
+            "title": "Password Set",
+            "type": "boolean"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search"
+          },
+          "security": {
+            "title": "Security",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "configured",
+          "host",
+          "port",
+          "security",
+          "username",
+          "password_set",
+          "folders",
+          "search",
+          "after_fetch",
+          "after_fetch_folder",
+          "fetch_interval_minutes",
+          "fetch_since",
+          "status",
+          "error",
+          "checked_at"
+        ],
+        "title": "MailboxOut",
+        "type": "object"
+      },
+      "Me": {
+        "description": "The user logged in, as the interface sees them.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
           },
           "login": {
             "title": "Login",
@@ -95,35 +2016,18 @@
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "notifications": {
-            "title": "Notifications",
-            "type": "boolean"
           }
         },
         "required": [
           "id",
           "name",
-          "login",
-          "language",
-          "notifications"
+          "login"
         ],
         "title": "Me",
         "type": "object"
       },
       "MeUpdate": {
         "properties": {
-          "language": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Language"
-          },
           "name": {
             "maxLength": 100,
             "minLength": 1,
@@ -137,60 +2041,193 @@
         "title": "MeUpdate",
         "type": "object"
       },
-      "NoteIn": {
+      "MessageOut": {
         "properties": {
-          "body": {
-            "default": "",
-            "maxLength": 20000,
-            "title": "Body",
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "folder": {
+            "title": "Folder",
             "type": "string"
           },
-          "title": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title"
-        ],
-        "title": "NoteIn",
-        "type": "object"
-      },
-      "NoteOut": {
-        "properties": {
-          "body": {
-            "title": "Body",
+          "outcome": {
+            "title": "Outcome",
             "type": "string"
           },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
+          "reports": {
+            "title": "Reports",
             "type": "integer"
           },
-          "title": {
-            "title": "Title",
+          "seen_at": {
+            "format": "date-time",
+            "title": "Seen At",
             "type": "string"
           },
-          "updated_at": {
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "uid": {
+            "title": "Uid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folder",
+          "uid",
+          "subject",
+          "outcome",
+          "reports",
+          "detail",
+          "seen_at"
+        ],
+        "title": "MessageOut",
+        "type": "object"
+      },
+      "NotifyTestIn": {
+        "properties": {
+          "notify_url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify Url"
+          }
+        },
+        "title": "NotifyTestIn",
+        "type": "object"
+      },
+      "Overview": {
+        "description": "What the reports in scope amount to.",
+        "properties": {
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "first_begin": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Begin"
+          },
+          "last_begin": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Begin"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          },
+          "reporters": {
+            "items": {
+              "$ref": "#/components/schemas/ReporterCount"
+            },
+            "title": "Reporters",
+            "type": "array"
+          },
+          "reports": {
+            "title": "Reports",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reports",
+          "records",
+          "messages",
+          "first_begin",
+          "last_begin",
+          "reporters",
+          "domains"
+        ],
+        "title": "Overview",
+        "type": "object"
+      },
+      "OverviewOut": {
+        "properties": {
+          "alerts": {
+            "$ref": "#/components/schemas/AlertCounts"
+          },
+          "aligned_pass": {
+            "title": "Aligned Pass",
+            "type": "integer"
+          },
+          "domains": {
+            "items": {
+              "$ref": "#/components/schemas/DomainCard"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "reports": {
+            "title": "Reports",
+            "type": "integer"
+          },
+          "since": {
             "format": "date-time",
-            "title": "Updated At",
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "title",
-          "body",
-          "created_at",
-          "updated_at"
+          "since",
+          "until",
+          "domains",
+          "alerts",
+          "reports",
+          "messages",
+          "aligned_pass"
         ],
-        "title": "NoteOut",
+        "title": "OverviewOut",
         "type": "object"
       },
       "PasskeyIn": {
@@ -286,6 +2323,1096 @@
         "title": "PasswordChange",
         "type": "object"
       },
+      "Policy": {
+        "description": "A DMARC policy with RFC 7489's defaults filled in.\n\nAn absent ``sp`` is ``p`` and an absent ``np`` is ``sp``; reporters differ in which of them\nthey echo, and comparing the effective values keeps that difference from reading as a change.",
+        "properties": {
+          "adkim": {
+            "title": "Adkim",
+            "type": "string"
+          },
+          "aspf": {
+            "title": "Aspf",
+            "type": "string"
+          },
+          "np": {
+            "title": "Np",
+            "type": "string"
+          },
+          "p": {
+            "title": "P",
+            "type": "string"
+          },
+          "pct": {
+            "title": "Pct",
+            "type": "integer"
+          },
+          "sp": {
+            "title": "Sp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "p",
+          "sp",
+          "np",
+          "pct",
+          "adkim",
+          "aspf"
+        ],
+        "title": "Policy",
+        "type": "object"
+      },
+      "PolicyChange": {
+        "description": "A policy as reporters first saw it, and the policy's fields.",
+        "properties": {
+          "adkim": {
+            "title": "Adkim",
+            "type": "string"
+          },
+          "aspf": {
+            "title": "Aspf",
+            "type": "string"
+          },
+          "np": {
+            "title": "Np",
+            "type": "string"
+          },
+          "p": {
+            "title": "P",
+            "type": "string"
+          },
+          "pct": {
+            "title": "Pct",
+            "type": "integer"
+          },
+          "reporter": {
+            "title": "Reporter",
+            "type": "string"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "sp": {
+            "title": "Sp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "reporter",
+          "p",
+          "sp",
+          "np",
+          "pct",
+          "adkim",
+          "aspf",
+          "signature"
+        ],
+        "title": "PolicyChange",
+        "type": "object"
+      },
+      "PolicyHistory": {
+        "description": "A domain's policy over time: one entry each time the effective policy differs.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "domain_id",
+          "domain",
+          "changes",
+          "changed"
+        ],
+        "title": "PolicyHistory",
+        "type": "object"
+      },
+      "PolicyMismatch": {
+        "description": "One domain's reported policy against its published one.",
+        "properties": {
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/Difference"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "integer"
+          },
+          "mismatch": {
+            "title": "Mismatch",
+            "type": "boolean"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Policy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reported": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Policy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported At"
+          },
+          "reporter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporter"
+          },
+          "stale_reporters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stale Reporters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "domain_id",
+          "domain",
+          "reported",
+          "reported_at",
+          "reporter",
+          "published",
+          "differences",
+          "mismatch",
+          "stale_reporters"
+        ],
+        "title": "PolicyMismatch",
+        "type": "object"
+      },
+      "RecordOut": {
+        "properties": {
+          "auth_results": {
+            "items": {
+              "$ref": "#/components/schemas/AuthResultOut"
+            },
+            "title": "Auth Results",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "disposition": {
+            "title": "Disposition",
+            "type": "string"
+          },
+          "dkim": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dkim"
+          },
+          "envelope_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelope From"
+          },
+          "envelope_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelope To"
+          },
+          "header_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header From"
+          },
+          "reasons": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "source_ip": {
+            "title": "Source Ip",
+            "type": "string"
+          },
+          "spf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spf"
+          }
+        },
+        "required": [
+          "source_ip",
+          "count",
+          "disposition",
+          "dkim",
+          "spf",
+          "header_from",
+          "envelope_from",
+          "envelope_to",
+          "reasons",
+          "auth_results"
+        ],
+        "title": "RecordOut",
+        "type": "object"
+      },
+      "ReportOut": {
+        "properties": {
+          "adkim": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adkim"
+          },
+          "aligned_pass": {
+            "title": "Aligned Pass",
+            "type": "integer"
+          },
+          "aspf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspf"
+          },
+          "begin": {
+            "format": "date-time",
+            "title": "Begin",
+            "type": "string"
+          },
+          "discovery_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discovery Method"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "extra_contact_info": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Contact Info"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "fo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fo"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "imported_at": {
+            "format": "date-time",
+            "title": "Imported At",
+            "type": "string"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "np": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Np"
+          },
+          "org_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org Email"
+          },
+          "org_name": {
+            "title": "Org Name",
+            "type": "string"
+          },
+          "p": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P"
+          },
+          "pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct"
+          },
+          "record_rows": {
+            "items": {
+              "$ref": "#/components/schemas/RecordOut"
+            },
+            "title": "Record Rows",
+            "type": "array"
+          },
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "sp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sp"
+          },
+          "testing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Testing"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "domain",
+          "org_name",
+          "report_id",
+          "begin",
+          "end",
+          "records",
+          "messages",
+          "aligned_pass",
+          "p",
+          "source",
+          "imported_at",
+          "org_email",
+          "extra_contact_info",
+          "version",
+          "errors",
+          "sp",
+          "np",
+          "pct",
+          "adkim",
+          "aspf",
+          "fo",
+          "testing",
+          "discovery_method",
+          "file_name",
+          "record_rows"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
+      "ReportOverlap": {
+        "description": "Two reports from one reporter whose periods overlap.",
+        "properties": {
+          "begin": {
+            "format": "date-time",
+            "title": "Begin",
+            "type": "string"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "other_report_id": {
+            "title": "Other Report Id",
+            "type": "string"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "same_range": {
+            "title": "Same Range",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "report_id",
+          "other_report_id",
+          "begin",
+          "end",
+          "same_range"
+        ],
+        "title": "ReportOverlap",
+        "type": "object"
+      },
+      "ReportPage": {
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "reporters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reporters",
+            "type": "array"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/ReportSummary"
+            },
+            "title": "Reports",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "page",
+          "per_page",
+          "reports",
+          "reporters"
+        ],
+        "title": "ReportPage",
+        "type": "object"
+      },
+      "ReportSummary": {
+        "properties": {
+          "aligned_pass": {
+            "title": "Aligned Pass",
+            "type": "integer"
+          },
+          "begin": {
+            "format": "date-time",
+            "title": "Begin",
+            "type": "string"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "imported_at": {
+            "format": "date-time",
+            "title": "Imported At",
+            "type": "string"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "org_name": {
+            "title": "Org Name",
+            "type": "string"
+          },
+          "p": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P"
+          },
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "domain",
+          "org_name",
+          "report_id",
+          "begin",
+          "end",
+          "records",
+          "messages",
+          "aligned_pass",
+          "p",
+          "source",
+          "imported_at"
+        ],
+        "title": "ReportSummary",
+        "type": "object"
+      },
+      "ReporterCount": {
+        "description": "How many reports one reporter sent.",
+        "properties": {
+          "org_name": {
+            "title": "Org Name",
+            "type": "string"
+          },
+          "reports": {
+            "title": "Reports",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org_name",
+          "reports"
+        ],
+        "title": "ReporterCount",
+        "type": "object"
+      },
+      "ReporterCoverage": {
+        "description": "One reporter's reports on one domain.",
+        "properties": {
+          "daily": {
+            "title": "Daily",
+            "type": "boolean"
+          },
+          "first_begin": {
+            "format": "date-time",
+            "title": "First Begin",
+            "type": "string"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/Gap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "last_begin": {
+            "format": "date-time",
+            "title": "Last Begin",
+            "type": "string"
+          },
+          "last_end": {
+            "format": "date-time",
+            "title": "Last End",
+            "type": "string"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "org_name": {
+            "title": "Org Name",
+            "type": "string"
+          },
+          "overlaps": {
+            "items": {
+              "$ref": "#/components/schemas/ReportOverlap"
+            },
+            "title": "Overlaps",
+            "type": "array"
+          },
+          "regularity": {
+            "title": "Regularity",
+            "type": "number"
+          },
+          "reports": {
+            "title": "Reports",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org_name",
+          "reports",
+          "messages",
+          "first_begin",
+          "last_begin",
+          "last_end",
+          "daily",
+          "regularity",
+          "gaps",
+          "overlaps"
+        ],
+        "title": "ReporterCoverage",
+        "type": "object"
+      },
+      "RequestIn": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "fetch",
+              "dns"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "RequestIn",
+        "type": "object"
+      },
+      "RunOut": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "failures": {
+            "title": "Failures",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "reports_duplicate": {
+            "title": "Reports Duplicate",
+            "type": "integer"
+          },
+          "reports_new": {
+            "title": "Reports New",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "started_at",
+          "finished_at",
+          "trigger",
+          "status",
+          "messages",
+          "reports_new",
+          "reports_duplicate",
+          "failures",
+          "error"
+        ],
+        "title": "RunOut",
+        "type": "object"
+      },
+      "SenderFailure": {
+        "description": "A legitimate sender with mail that failed DMARC.",
+        "properties": {
+          "failing": {
+            "title": "Failing",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "messages",
+          "failing"
+        ],
+        "title": "SenderFailure",
+        "type": "object"
+      },
+      "SenderSummary": {
+        "description": "One sender's mail across the domains in scope.",
+        "properties": {
+          "advice": {
+            "items": {
+              "$ref": "#/components/schemas/Advice"
+            },
+            "title": "Advice",
+            "type": "array"
+          },
+          "aligned_pass": {
+            "title": "Aligned Pass",
+            "type": "integer"
+          },
+          "asns": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Asns",
+            "type": "array"
+          },
+          "countries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Countries",
+            "type": "array"
+          },
+          "dkim_aligned": {
+            "title": "Dkim Aligned",
+            "type": "integer"
+          },
+          "dkim_authenticated": {
+            "title": "Dkim Authenticated",
+            "type": "integer"
+          },
+          "dkim_signatures": {
+            "items": {
+              "$ref": "#/components/schemas/DkimSignature"
+            },
+            "title": "Dkim Signatures",
+            "type": "array"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "envelope_domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Envelope Domains",
+            "type": "array"
+          },
+          "first_seen": {
+            "format": "date-time",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "guessed_name": {
+            "title": "Guessed Name",
+            "type": "string"
+          },
+          "header_from_domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header From Domains",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Name"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "legitimate": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legitimate"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Rate"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "integer"
+          },
+          "spf_aligned": {
+            "title": "Spf Aligned",
+            "type": "integer"
+          },
+          "spf_authenticated": {
+            "title": "Spf Authenticated",
+            "type": "integer"
+          },
+          "spf_domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Spf Domains",
+            "type": "array"
+          },
+          "unauthenticated": {
+            "title": "Unauthenticated",
+            "type": "integer"
+          },
+          "via": {
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "guessed_name",
+          "kind",
+          "via",
+          "label_name",
+          "legitimate",
+          "messages",
+          "aligned_pass",
+          "pass_rate",
+          "dkim_aligned",
+          "dkim_authenticated",
+          "spf_aligned",
+          "spf_authenticated",
+          "unauthenticated",
+          "dkim_signatures",
+          "spf_domains",
+          "envelope_domains",
+          "header_from_domains",
+          "domains",
+          "countries",
+          "asns",
+          "sources",
+          "first_seen",
+          "last_seen",
+          "advice"
+        ],
+        "title": "SenderSummary",
+        "type": "object"
+      },
       "SessionOut": {
         "properties": {
           "created_at": {
@@ -321,19 +3448,28 @@
         "title": "SessionOut",
         "type": "object"
       },
+      "SettingsOut": {
+        "properties": {
+          "alerts": {
+            "$ref": "#/components/schemas/AlertsOut"
+          },
+          "enrichment": {
+            "$ref": "#/components/schemas/EnrichmentOut"
+          },
+          "mailbox": {
+            "$ref": "#/components/schemas/MailboxOut"
+          }
+        },
+        "required": [
+          "mailbox",
+          "alerts",
+          "enrichment"
+        ],
+        "title": "SettingsOut",
+        "type": "object"
+      },
       "SetupIn": {
         "properties": {
-          "language": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Language"
-          },
           "login": {
             "maxLength": 100,
             "minLength": 1,
@@ -372,6 +3508,173 @@
           "required"
         ],
         "title": "SetupState",
+        "type": "object"
+      },
+      "SubdomainTraffic": {
+        "description": "Mail with a header-from below the policy domain.",
+        "properties": {
+          "aligned_pass": {
+            "title": "Aligned Pass",
+            "type": "integer"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "integer"
+          },
+          "header_from": {
+            "title": "Header From",
+            "type": "string"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "np": {
+            "title": "Np",
+            "type": "string"
+          },
+          "pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Rate"
+          },
+          "sp": {
+            "title": "Sp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain_id",
+          "domain",
+          "header_from",
+          "messages",
+          "aligned_pass",
+          "pass_rate",
+          "sp",
+          "np"
+        ],
+        "title": "SubdomainTraffic",
+        "type": "object"
+      },
+      "ThresholdOut": {
+        "properties": {
+          "default": {
+            "title": "Default",
+            "type": "number"
+          },
+          "integer": {
+            "title": "Integer",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "maximum": {
+            "title": "Maximum",
+            "type": "number"
+          },
+          "minimum": {
+            "title": "Minimum",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "value",
+          "default",
+          "minimum",
+          "maximum",
+          "integer"
+        ],
+        "title": "ThresholdOut",
+        "type": "object"
+      },
+      "Totals": {
+        "description": "Messages by DMARC outcome and by what receivers did with them.",
+        "properties": {
+          "aligned_pass": {
+            "title": "Aligned Pass",
+            "type": "integer"
+          },
+          "dispositions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Dispositions",
+            "type": "object"
+          },
+          "fail": {
+            "title": "Fail",
+            "type": "integer"
+          },
+          "fail_percent": {
+            "title": "Fail Percent",
+            "type": "integer"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "messages",
+          "aligned_pass",
+          "fail",
+          "fail_percent",
+          "dispositions"
+        ],
+        "title": "Totals",
+        "type": "object"
+      },
+      "UnalignedAuth": {
+        "description": "Messages that authenticated on a domain but failed DMARC alignment.",
+        "properties": {
+          "auth_domain": {
+            "title": "Auth Domain",
+            "type": "string"
+          },
+          "header_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header From"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "header_from",
+          "auth_domain",
+          "messages"
+        ],
+        "title": "UnalignedAuth",
         "type": "object"
       },
       "ValidationError": {
@@ -425,7 +3728,7 @@
   "paths": {
     "/api/account": {
       "put": {
-        "description": "Change the user's name, and the language the interface uses for them.",
+        "description": "Change the user's name.",
         "operationId": "update_account_api_account_put",
         "requestBody": {
           "content": {
@@ -500,18 +3803,152 @@
         ]
       }
     },
-    "/api/account/test-notification": {
-      "post": {
-        "description": "Send a notification to NOTIFY_URL, to check it arrives.",
-        "operationId": "test_notification_api_account_test_notification_post",
+    "/api/alerts": {
+      "get": {
+        "description": "Open and acknowledged alerts by default; resolved ones, or all, when asked.",
+        "operationId": "list_alerts_api_alerts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "show",
+            "required": false,
+            "schema": {
+              "default": "active",
+              "enum": [
+                "active",
+                "resolved",
+                "all"
+              ],
+              "title": "Show",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AlertOut"
+                  },
+                  "title": "Response List Alerts Api Alerts Get",
+                  "type": "array"
+                }
+              }
+            },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
-        "summary": "Test Notification",
+        "summary": "List Alerts",
         "tags": [
-          "account"
+          "alerts"
+        ]
+      }
+    },
+    "/api/alerts/{alert_id}/acknowledge": {
+      "post": {
+        "description": "Acknowledge an open alert; a resolved one stays resolved.",
+        "operationId": "acknowledge_api_alerts__alert_id__acknowledge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "title": "Alert Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acknowledge",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/alerts/{alert_id}/unacknowledge": {
+      "post": {
+        "description": "Open an acknowledged alert again; it is not notified a second time.",
+        "operationId": "unacknowledge_api_alerts__alert_id__unacknowledge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "title": "Alert Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unacknowledge",
+        "tags": [
+          "alerts"
         ]
       }
     },
@@ -848,6 +4285,151 @@
         ]
       }
     },
+    "/api/domains": {
+      "get": {
+        "description": "The names of every domain reports have arrived for.",
+        "operationId": "list_domains_api_domains_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response List Domains Api Domains Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Domains",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/domains/{name}": {
+      "get": {
+        "description": "One domain in depth: figures, senders, readiness, coverage, DNS and its alerts.",
+        "operationId": "domain_detail_api_domains__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Whole days back from now",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "Whole days back from now",
+              "maximum": 3660,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Domain Detail",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/fetcher": {
+      "get": {
+        "description": "The mailbox's state, the latest rounds, the latest messages read, and pending requests.",
+        "operationId": "fetcher_status_api_fetcher_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FetcherOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Fetcher Status",
+        "tags": [
+          "fetcher"
+        ]
+      }
+    },
+    "/api/fetcher/requests": {
+      "post": {
+        "description": "Ask the fetcher to fetch, or check DNS, at its next tick; one pending request is enough.",
+        "operationId": "request_work_api_fetcher_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Work",
+        "tags": [
+          "fetcher"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "description": "Report that the process is up and its database answers.",
@@ -880,50 +4462,32 @@
         ]
       }
     },
-    "/api/notes": {
+    "/api/overview": {
       "get": {
-        "description": "This user's notes, the most recently changed first.",
-        "operationId": "list_notes_api_notes_get",
+        "description": "Every domain's volume, pass rate, policy, readiness and open alerts.",
+        "operationId": "overview_api_overview_get",
+        "parameters": [
+          {
+            "description": "Whole days back from now",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "Whole days back from now",
+              "maximum": 3660,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/NoteOut"
-                  },
-                  "title": "Response List Notes Api Notes Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Notes",
-        "tags": [
-          "notes"
-        ]
-      },
-      "post": {
-        "description": "Keep a new note.",
-        "operationId": "create_note_api_notes_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NoteIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NoteOut"
+                  "$ref": "#/components/schemas/OverviewOut"
                 }
               }
             },
@@ -940,24 +4504,228 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Create Note",
+        "summary": "Overview",
         "tags": [
-          "notes"
+          "dashboard"
         ]
       }
     },
-    "/api/notes/{note_id}": {
-      "delete": {
-        "description": "Delete a note.",
-        "operationId": "delete_note_api_notes__note_id__delete",
+    "/api/reports": {
+      "get": {
+        "description": "Reports, the most recent first, by domain and reporter when given.",
+        "operationId": "list_reports_api_reports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "domain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Domain"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reporter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reporter"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reports",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/api/reports/{report_id}": {
+      "get": {
+        "description": "One report: its metadata, the policy the receiver saw, and every record.",
+        "operationId": "read_report_api_reports__report_id__get",
         "parameters": [
           {
             "in": "path",
-            "name": "note_id",
+            "name": "report_id",
             "required": true,
             "schema": {
-              "title": "Note Id",
+              "title": "Report Id",
               "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Report",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/api/reports/{report_id}/file": {
+      "get": {
+        "description": "The report's file exactly as it arrived.",
+        "operationId": "download_report_api_reports__report_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Report",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/api/reports/{report_id}/xml": {
+      "get": {
+        "description": "The report's XML, decompressed, for reading in the browser.",
+        "operationId": "report_xml_api_reports__report_id__xml_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report Xml",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/api/senders/{key}": {
+      "delete": {
+        "description": "Forget what was decided about a sender.",
+        "operationId": "unlabel_sender_api_senders__key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
             }
           }
         ],
@@ -976,22 +4744,22 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Delete Note",
+        "summary": "Unlabel Sender",
         "tags": [
-          "notes"
+          "senders"
         ]
       },
       "put": {
-        "description": "Change a note.",
-        "operationId": "update_note_api_notes__note_id__put",
+        "description": "Name a sender and say whether it is legitimate; a label with neither is removed.",
+        "operationId": "label_sender_api_senders__key__put",
         "parameters": [
           {
             "in": "path",
-            "name": "note_id",
+            "name": "key",
             "required": true,
             "schema": {
-              "title": "Note Id",
-              "type": "integer"
+              "title": "Key",
+              "type": "string"
             }
           }
         ],
@@ -999,7 +4767,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoteIn"
+                "$ref": "#/components/schemas/LabelIn"
               }
             }
           },
@@ -1010,7 +4778,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoteOut"
+                  "$ref": "#/components/schemas/LabelOut"
                 }
               }
             },
@@ -1027,9 +4795,234 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Update Note",
+        "summary": "Label Sender",
         "tags": [
-          "notes"
+          "senders"
+        ]
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "description": "Everything the settings page shows.",
+        "operationId": "read_settings_api_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/alerts": {
+      "put": {
+        "description": "Save where alerts go and the thresholds that raise them.",
+        "operationId": "save_alerts_api_settings_alerts_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Alerts",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/alerts/test": {
+      "post": {
+        "description": "Send a test notification to ``body``'s URL, or to the saved one.",
+        "operationId": "test_alerts_api_settings_alerts_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyTestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Alerts",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/enrichment": {
+      "put": {
+        "description": "Turn the country, network and name lookups of source addresses on or off.",
+        "operationId": "save_enrichment_api_settings_enrichment_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrichmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrichmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Enrichment",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/mailbox": {
+      "put": {
+        "description": "Save the mailbox, and ask the fetcher to read it at once.",
+        "operationId": "save_mailbox_api_settings_mailbox_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailboxIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailboxOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Mailbox",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/mailbox/test": {
+      "post": {
+        "description": "Log in to the mailbox ``body`` describes and count its folders, without saving anything.",
+        "operationId": "test_mailbox_api_settings_mailbox_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailboxIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionTestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Mailbox",
+        "tags": [
+          "settings"
         ]
       }
     },

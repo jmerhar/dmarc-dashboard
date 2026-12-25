@@ -12,15 +12,11 @@
 !frontend/.npmrc
 !frontend/index.html
 !frontend/vite.config.ts
-!frontend/build/
 !frontend/svelte.config.js
 !frontend/tsconfig.json
 !frontend/src/
-!frontend/project.inlang/settings.json
-!frontend/messages/
 !frontend/public/
 !bin/entrypoint.sh
 **/node_modules
 **/*.test.ts
 **/__pycache__
-frontend/src/paraglide

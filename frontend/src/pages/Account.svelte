@@ -1,3 +1,8 @@
+<!--
+  @component
+  The logged-in person's own account: their name, this browser's theme, their password and their
+  passkeys.
+-->
 <script lang="ts">
   import { PasskeyList } from "@jmerhar/jigkit/auth/svelte";
   import type { Authenticator } from "@jmerhar/jigkit/passkeys";
@@ -5,22 +10,13 @@
   import type { Api, Me, Passkey } from "../lib/api";
   import { errorMessage } from "../lib/errors";
   import { moment } from "../lib/format";
-  import { LANGUAGE_NAMES, chooseLanguage } from "../lib/language";
   import { preferences } from "../lib/preferences.svelte";
   import { chooseTheme } from "../lib/theme";
-  import { m } from "../paraglide/messages.js";
-  import { locales, type Locale } from "../paraglide/runtime.js";
 
-  let {
-    api,
-    authenticator,
-    reload,
-    me = $bindable(),
-  }: { api: Api; authenticator: Authenticator; reload: () => void; me: Me } = $props();
+  let { api, authenticator, me = $bindable() }: { api: Api; authenticator: Authenticator; me: Me } = $props();
 
   // The form starts from the account as it is, and is the person's to change from there.
   let name = $state(me.name);
-  let language = $state<string>(me.language ?? "");
   let current = $state("");
   let next = $state("");
   let passkeys = $state<Passkey[]>([]);
@@ -40,10 +36,8 @@
   async function save(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     try {
-      const before = me.language;
-      me = await api.updateAccount({ name, language: language || null });
-      done(m.account_saved());
-      if (me.language !== before) chooseLanguage((me.language as Locale | null) ?? null, reload);
+      me = await api.updateAccount({ name });
+      done("Saved.");
     } catch (failure) {
       failed(failure);
     }
@@ -54,16 +48,7 @@
     try {
       await api.changePassword(current, next);
       current = next = "";
-      done(m.password_changed());
-    } catch (failure) {
-      failed(failure);
-    }
-  }
-
-  async function sendTest(): Promise<void> {
-    try {
-      await api.testNotification();
-      done(m.notify_sent());
+      done("Password changed; every other browser is logged out.");
     } catch (failure) {
       failed(failure);
     }
@@ -78,58 +63,47 @@
   });
 </script>
 
-<h1>{m.account_title()}</h1>
+<h1>Account</h1>
 {#if error}<p role="alert">{error}</p>{/if}
 {#if notice}<p role="status">{notice}</p>{/if}
 
 <form class="card" onsubmit={save}>
-  <label>{m.field_name()}<input bind:value={name} required maxlength="100" autocomplete="name" /></label>
+  <label>Name<input bind:value={name} required maxlength="100" autocomplete="name" /></label>
   <label>
-    {m.field_language()}
-    <select bind:value={language}>
-      <option value="">{m.language_browser()}</option>
-      {#each locales as locale (locale)}<option value={locale}>{LANGUAGE_NAMES[locale]}</option>{/each}
-    </select>
-  </label>
-  <label>
-    {m.field_theme()}
+    Theme
     <select bind:value={preferences.theme} onchange={() => chooseTheme(preferences.theme)}>
-      <option value="auto">{m.theme_auto()}</option>
-      <option value="light">{m.theme_light()}</option>
-      <option value="dark">{m.theme_dark()}</option>
+      <option value="auto">As the device</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
     </select>
+    <small>Kept on this browser.</small>
   </label>
-  <div class="actions">
-    <button type="submit">{m.save()}</button>
-    {#if me.notifications}
-      <button type="button" class="secondary" onclick={sendTest}>{m.notify_test()}</button>
-    {/if}
-  </div>
+  <div class="actions"><button type="submit">Save</button></div>
 </form>
 
-<h2>{m.password_title()}</h2>
+<h2>Password</h2>
 <form class="card" onsubmit={changePassword}>
-  <label>{m.password_current()}<input type="password" bind:value={current} required autocomplete="current-password" /></label>
+  <label>Current password<input type="password" bind:value={current} required autocomplete="current-password" /></label>
   <label>
-    {m.password_new()}<input type="password" bind:value={next} required minlength="10" autocomplete="new-password" />
-    <small>{m.field_password_hint()}</small>
+    New password<input type="password" bind:value={next} required minlength="10" autocomplete="new-password" />
+    <small>At least 10 characters.</small>
   </label>
-  <div class="actions"><button type="submit">{m.password_submit()}</button></div>
+  <div class="actions"><button type="submit">Change the password</button></div>
 </form>
 
-<h2>{m.passkeys_title()}</h2>
-<p class="muted">{m.passkeys_intro()}</p>
+<h2>Passkeys</h2>
+<p class="muted">Log in with your device's fingerprint, face or screen lock instead of your password.</p>
 <PasskeyList
   bind:passkeys
   labels={{
-    empty: m.passkeys_empty(),
-    add: m.passkey_add(),
-    remove: m.passkey_remove(),
-    added: m.passkey_added(),
-    unused: m.passkey_unused(),
-    lastUsed: (when) => m.passkey_last_used({ when }),
-    labelPrompt: m.passkey_label(),
-    confirmRemove: m.confirm_remove_passkey(),
+    empty: "No passkeys yet.",
+    add: "Add a passkey",
+    remove: "Remove",
+    added: "Passkey added.",
+    unused: "Not used yet",
+    lastUsed: (when) => `Last used ${when}`,
+    labelPrompt: "Name this passkey",
+    confirmRemove: "Remove this passkey? It will no longer log you in.",
   }}
   registration={{ options: () => api.passkeyOptions(), add: (label, credential) => api.addPasskey(label, credential) }}
   remove={(passkey) => api.removePasskey(passkey.id)}

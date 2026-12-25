@@ -5,3 +5,104 @@
  */
 
 @import "@jmerhar/jigkit/styles/base.css";
+
+.centre {
+  margin: 3rem 1rem;
+  text-align: center;
+}
+
+/* Settings and the setup wizard: forms read best at a measure, not the page's full width. */
+main > section,
+.wizard {
+  max-width: 44rem;
+}
+
+.wizard {
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+.wizard .narrow {
+  margin-top: 1rem;
+}
+
+/* The wizard's steps: where the person is, and what is done. */
+.steps {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.steps li {
+  flex: 1;
+  padding-top: 0.5rem;
+  border-top: 3px solid var(--line);
+  color: var(--muted);
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step) ". ";
+}
+
+.steps li.done {
+  border-color: var(--accent);
+}
+
+.steps li[aria-current="step"] {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.card .hint {
+  margin-top: -0.25rem;
+}
+
+.card .port {
+  flex: 0 1 6.5rem;
+}
+
+.card fieldset {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.card legend {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.threshold {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.threshold input {
+  max-width: 10rem;
+}
+
+.saved-url {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+}
+
+.saved-url code {
+  overflow-wrap: anywhere;
+}
+
+.card details > label {
+  margin-top: 0.75rem;
+}
+
+.alert > strong {
+  margin-right: 0.25rem;
+}

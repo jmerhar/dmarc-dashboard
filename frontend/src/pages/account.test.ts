@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LANGUAGE_KEY } from "../lib/language";
 import { ME, fakeApi, fakeAuthenticator, refuse } from "../testing";
 import Account from "./Account.svelte";
 
@@ -11,34 +10,23 @@ afterEach(() => {
 
 function account(answers: Record<string, unknown>, me = ME) {
   const { api, calls } = fakeApi({ "GET /auth/passkeys": [], ...answers });
-  const reload = vi.fn();
-  render(Account, { api, authenticator: fakeAuthenticator(), reload, me });
-  return { calls, reload };
+  render(Account, { api, authenticator: fakeAuthenticator(), me });
+  return { calls };
 }
 
 describe("Account", () => {
-  it("saves the name, and reloads into a newly chosen language", async () => {
-    const { calls, reload } = account({ "PUT /account": { ...ME, name: "Ana Silva", language: "pt-PT" } });
+  it("saves the name", async () => {
+    const { calls } = account({ "PUT /account": { ...ME, name: "Ana Silva" } });
     await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Ana Silva" } });
-    await fireEvent.change(screen.getByLabelText("Language"), { target: { value: "pt-PT" } });
     await fireEvent.submit(screen.getByRole("button", { name: "Save" }).closest("form")!);
 
     expect(await screen.findByRole("status")).toHaveTextContent("Saved.");
-    expect(calls.find((call) => call.method === "PUT")!.body).toEqual({ name: "Ana Silva", language: "pt-PT" });
-    expect(reload).toHaveBeenCalledOnce();
-    expect(localStorage.getItem(LANGUAGE_KEY)).toBe("pt-PT");
-  });
-
-  it("keeps the language as it is when it did not change", async () => {
-    const { reload } = account({ "PUT /account": ME });
-    await fireEvent.submit(screen.getByRole("button", { name: "Save" }).closest("form")!);
-    expect(await screen.findByRole("status")).toHaveTextContent("Saved.");
-    expect(reload).not.toHaveBeenCalled();
+    expect(calls.find((call) => call.method === "PUT")!.body).toEqual({ name: "Ana Silva" });
   });
 
   it("chooses a theme on this browser", async () => {
     account({});
-    await fireEvent.change(screen.getByLabelText("Theme"), { target: { value: "dark" } });
+    await fireEvent.change(screen.getByLabelText(/^Theme/), { target: { value: "dark" } });
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
@@ -61,21 +49,6 @@ describe("Account", () => {
     await fireEvent.input(screen.getByLabelText(/^New password/), { target: { value: "a new password" } });
     await fireEvent.submit(screen.getByRole("button", { name: "Change the password" }).closest("form")!);
     expect(await screen.findByRole("alert")).toHaveTextContent("The current password is not right.");
-  });
-
-  it("sends a test notification where notifications are set up", async () => {
-    account({});
-    await fireEvent.click(screen.getByRole("button", { name: "Send a test notification" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Test notification sent.");
-    document.body.innerHTML = "";
-
-    account({ "POST /account/test-notification": refuse(502, "notification_failed") });
-    await fireEvent.click(screen.getByRole("button", { name: "Send a test notification" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The notification could not be sent.");
-    document.body.innerHTML = "";
-
-    account({}, { ...ME, notifications: false });
-    expect(screen.queryByRole("button", { name: "Send a test notification" })).not.toBeInTheDocument();
   });
 
   it("lists the passkeys, or says why it could not", async () => {
