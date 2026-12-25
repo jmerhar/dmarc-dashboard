@@ -105,6 +105,15 @@ run = "bin/test-backend.sh -v --junitxml=junit/backend.xml --cov --cov-report=te
 env = { PYTHON = "python" }
 coverage = ["backend/coverage.xml", "backend/coverage.json", "backend/htmlcov", "backend/junit"]
 
+# The IMAP source against a GreenMail container; the runner has Docker. Through the same command
+# as `make test-integration`.
+[[ci.suite]]
+name = "integration"
+python = true
+install = 'pip install -e "backend[test]"'
+run = "bin/test-backend.sh -m integration tests/integration -v"
+env = { PYTHON = "python" }
+
 [[ci.suite]]
 name = "frontend"
 node = true

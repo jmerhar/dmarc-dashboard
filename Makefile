@@ -1,5 +1,5 @@
-.PHONY: install dev up down logs shell build test test-backend test-frontend coverage lint openapi \
-        contract check migrate revision release clean
+.PHONY: install dev up down logs shell build test test-backend test-frontend test-integration \
+        coverage lint openapi contract check migrate revision release clean
 
 VENV := backend/.venv
 
@@ -47,6 +47,9 @@ test-backend: ## Run the backend suite (ARGS pass through to pytest)
 
 test-frontend: ## Type-check the interface and run its suite
 	bin/test-frontend.sh $(ARGS)
+
+test-integration: ## Run the backend tests against a GreenMail container (needs Docker)
+	bin/test-backend.sh -m integration tests/integration $(ARGS)
 
 coverage: ## Run both suites with coverage and print the combined summary
 	bin/coverage.sh --format md
