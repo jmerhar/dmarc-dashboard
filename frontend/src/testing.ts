@@ -2,7 +2,7 @@
 
 import type { Authenticator } from "@jmerhar/jigkit/passkeys";
 import { vi } from "vitest";
-import type { Alert, DayPoint, DomainData, Fetcher, Me, OverviewData, Report, ReportPage, Sender, Settings } from "./lib/api";
+import type { Alert, AlertCounts, DayPoint, DomainData, Fetcher, Me, OverviewData, Report, ReportPage, Sender, Settings } from "./lib/api";
 import { Api } from "./lib/api";
 
 /**
@@ -91,6 +91,11 @@ export interface Call {
   path: string;
   body: unknown;
   query: Record<string, string>;
+}
+
+/** The alert counts with `open` open alerts, all actionable, and one acknowledged. */
+export function alertCounts(open: number): AlertCounts {
+  return { open, acknowledged: 1, by_kind: { actionable: open, suspicious: 0, operational: 0 } };
 }
 
 /**
@@ -348,7 +353,10 @@ export function domainData(overrides: Partial<DomainData> = {}): DomainData {
       { domain: "example.com", domain_id: 1, selector: "s1", signing_domain: "example.com", messages: 300, passed: 299, senders: ["Brevo"], first_seen: "2026-06-06T00:00:00Z", last_seen: "2026-07-05T00:00:00Z" },
       { domain: "example.com", domain_id: 1, selector: null, signing_domain: "example.net", messages: 0, passed: 0, senders: [], first_seen: "2026-06-06T00:00:00Z", last_seen: "2026-06-06T00:00:00Z" },
     ],
-    failing_subnets: [{ subnet: "198.51.100.0/24", representative_ip: "198.51.100.7", country: "NL", sources: 2, messages: 30 }],
+    failing_subnets: [
+      { subnet: "198.51.100.0/24", representative_ip: "198.51.100.7", country: "NL", asn: 64500, as_org: "Example Transit", sources: 2, messages: 30 },
+      { subnet: "203.0.113.0/24", representative_ip: "203.0.113.9", country: null, asn: null, as_org: null, sources: 1, messages: 3 },
+    ],
     countries: [
       { country: "NL", ranges: 1, messages: 30 },
       { country: null, ranges: 1, messages: 3 },
@@ -370,7 +378,8 @@ export function domainData(overrides: Partial<DomainData> = {}): DomainData {
           { code: "spf_softfail", severity: "warning", message: "SPF ends in ~all.", detail: null },
           { code: "dmarc_weak", severity: "problem", message: "The policy does not reject.", detail: null },
         ],
-        failed_checks: ["mta_sts"],
+        failed_checks: ["spf", "mail"],
+        carried: { spf: "2026-12-03T12:00:00Z" },
       },
       changes: [{ code: "spf_changed", severity: "info", message: "The SPF record changed.", detail: null }],
     },

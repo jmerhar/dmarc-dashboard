@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { count, counted, country, day, dayRange, moment, rate, shortDay } from "./format";
+import { count, counted, country, day, dayOf, dayRange, moment, network, rate, shortDay } from "./format";
 
 describe("format", () => {
   it("writes the day before the month, whatever the browser's language", () => {
@@ -19,6 +19,17 @@ describe("format", () => {
     expect(counted(1, "message")).toBe("1 message");
     expect(counted(2500, "message")).toBe("2,500 messages");
     expect(counted(2, "reply", "replies")).toBe("2 replies");
+  });
+
+  it("gives a moment's day", () => {
+    expect(dayOf("2026-12-03T12:00:00Z")).toBe("3 Dec 2026");
+  });
+
+  it("names a network by number and organisation, as far as either is known", () => {
+    expect(network(64500, "Example Transit")).toBe("AS64500 Example Transit");
+    expect(network(64500, null)).toBe("AS64500");
+    expect(network(null, "Example Transit")).toBe("Unknown");
+    expect(network(undefined, undefined)).toBe("Unknown");
   });
 
   it("names a country, falling back to its code or to unknown", () => {

@@ -1,24 +1,33 @@
 <!--
   @component
   The domain's DNS as the fetcher last checked it: what is wrong first, by severity, then the
-  records themselves, and what changed since the check before. "Check DNS now" asks the fetcher
-  to check again.
+  records themselves, and what changed since the check before. A part whose lookups failed shows
+  the records an earlier check found, saying when. "Check DNS now" asks the fetcher to check again.
 -->
 <script lang="ts">
-  import type { Api, DnsFinding, DnsResult, DomainData } from "../../lib/api";
-  import { moment } from "../../lib/format";
-  import { severity, severityRank } from "../../lib/labels";
+  import type { Api, DomainData } from "../../lib/api";
+  import { dayOf, moment } from "../../lib/format";
+  import { dnsLookups, severity, severityRank } from "../../lib/labels";
   import Section from "../Section.svelte";
   import StatusBadge from "../StatusBadge.svelte";
   import WorkButton from "../WorkButton.svelte";
 
   let { api, dns }: { api: Api; dns: DomainData["dns"] } = $props();
 
-  const result = $derived(dns ? (dns.result as unknown as DnsResult) : null);
-  const changes = $derived(dns ? (dns.changes as unknown as DnsFinding[]) : []);
+  const result = $derived(dns?.result ?? null);
+  const changes = $derived(dns?.changes ?? []);
   const findings = $derived(result ? [...(result.findings ?? [])].sort((a, b) => severityRank(a.severity) - severityRank(b.severity)) : []);
   const problems = $derived(findings.filter((finding) => finding.severity !== "info").length);
   const dkim = $derived(Object.entries(result?.dkim ?? {}));
+  /** One sentence per part whose lookups failed at the last check. */
+  const failures = $derived(
+    (result?.failed_checks ?? []).map((part) => {
+      const since = result?.carried?.[part];
+      return since
+        ? `${dnsLookups(part)} failed at the last check; showing what was found on ${dayOf(since)}.`
+        : `${dnsLookups(part)} failed at the last check, so what it would show is not known yet.`;
+    }),
+  );
 </script>
 
 <Section title="DNS" count={problems || undefined}>
@@ -58,9 +67,9 @@
       <dt>TLS-RPT</dt>
       <dd><code>{result.tls_rpt ?? "none"}</code></dd>
     </dl>
-    {#if result.failed_checks?.length}
-      <p class="muted">These checks could not finish: {result.failed_checks.join(", ")}.</p>
-    {/if}
+    {#each failures as failure (failure)}
+      <p class="muted">{failure}</p>
+    {/each}
     {#if changes.length > 0}
       <h3>Changed since the check before</h3>
       <ul class="items">

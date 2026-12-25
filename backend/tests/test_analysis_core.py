@@ -382,3 +382,34 @@ def test_helpers() -> None:
     assert (
         Policy.of(None, np="reject").signature == "p=none sp=none np=reject pct=100 adkim=r aspf=r"
     )
+
+
+async def test_failing_ranges_carry_their_most_common_network(db: AsyncSession) -> None:
+    build = Builder(db)
+    await build.report(
+        "example.com",
+        failing("192.0.2.1", 9),
+        failing("192.0.2.2", 1),
+        failing("192.0.2.3", 1),
+        failing("192.0.2.4", 1),
+        failing("198.51.100.1", 1),
+        failing("198.51.100.2", 1),
+        failing("203.0.113.1", 1),
+        failing("2001:db8::1", 1),
+    )
+    await build.ip("192.0.2.1", asn=64501, as_org="Busy Example")
+    await build.ip("192.0.2.2", asn=64500, as_org="Example Transit")
+    await build.ip("192.0.2.3", asn=64500, as_org="Example Transit")
+    await build.ip("192.0.2.4", asn=64500, as_org="Example Transit Old")
+    await build.ip("198.51.100.1", asn=64511, as_org="Higher Example")
+    await build.ip("198.51.100.2", asn=64510)
+    await build.ip("203.0.113.1", country="NL")
+
+    subnets = {s.subnet: (s.asn, s.as_org) for s in await all_failing_subnets(db)}
+
+    assert subnets == {
+        "192.0.2.0/24": (64500, "Example Transit"),
+        "198.51.100.0/24": (64510, None),
+        "203.0.113.0/24": (None, None),
+        "2001:db8::/64": (None, None),
+    }

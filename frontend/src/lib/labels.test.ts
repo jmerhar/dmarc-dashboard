@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   alertKind,
   alertState,
+  dnsLookups,
   forwardingCategory,
   messageOutcome,
   policyStatus,
@@ -45,5 +46,12 @@ describe("labels", () => {
     expect(senderKind("odd")).toBe("odd");
     expect(forwardingCategory("dkim_broken")).toBe("DKIM broken in transit");
     expect(forwardingCategory("new_reason")).toBe("new reason");
+  });
+
+  it("names the lookups behind each part of a DNS check", () => {
+    expect(dnsLookups("spf")).toBe("The SPF lookup");
+    expect(dnsLookups("dkim")).toBe("The DKIM lookups");
+    expect(dnsLookups("mail")).toBe("The MX, MTA-STS and TLS-RPT lookups");
+    expect(dnsLookups("bimi")).toBe("The bimi lookup");
   });
 });

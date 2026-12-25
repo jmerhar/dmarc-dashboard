@@ -1,10 +1,11 @@
 <!--
   @component
-  Where the mail that failed DMARC came from: the address ranges sending it, and the countries.
+  Where the mail that failed DMARC came from: the address ranges sending it, with
+  the country and network of each, and the countries.
 -->
 <script lang="ts">
   import type { components } from "../../lib/api-types";
-  import { count, country } from "../../lib/format";
+  import { count, country, network } from "../../lib/format";
   import GeoCredit from "../GeoCredit.svelte";
   import Section from "../Section.svelte";
   import ShowMore from "../ShowMore.svelte";
@@ -29,6 +30,7 @@
                   <tr>
                     <th scope="col">Range</th>
                     <th scope="col">Country</th>
+                    <th scope="col">Network</th>
                     <th scope="col" class="num">Addresses</th>
                     <th scope="col" class="num">Messages</th>
                   </tr>
@@ -38,6 +40,7 @@
                     <tr>
                       <th scope="row"><code>{subnet.subnet}</code><br /><small>e.g. {subnet.representative_ip}</small></th>
                       <td>{country(subnet.country)}</td>
+                      <td>{network(subnet.asn, subnet.as_org)}</td>
                       <td class="num">{count(subnet.sources)}</td>
                       <td class="num">{count(subnet.messages)}</td>
                     </tr>

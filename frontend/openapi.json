@@ -27,6 +27,7 @@
         "type": "object"
       },
       "AlertCounts": {
+        "description": "Alerts by kind.",
         "properties": {
           "actionable": {
             "title": "Actionable",
@@ -47,6 +48,29 @@
           "operational"
         ],
         "title": "AlertCounts",
+        "type": "object"
+      },
+      "AlertCountsOut": {
+        "description": "How many alerts ask for attention, for a badge that need not fetch the list.",
+        "properties": {
+          "acknowledged": {
+            "title": "Acknowledged",
+            "type": "integer"
+          },
+          "by_kind": {
+            "$ref": "#/components/schemas/AlertCounts"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open",
+          "acknowledged",
+          "by_kind"
+        ],
+        "title": "AlertCountsOut",
         "type": "object"
       },
       "AlertOut": {
@@ -659,11 +683,11 @@
         "type": "object"
       },
       "DnsState": {
+        "description": "A domain's latest DNS check: what it found, and what changed since the one before.",
         "properties": {
           "changes": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/Finding"
             },
             "title": "Changes",
             "type": "array"
@@ -674,9 +698,7 @@
             "type": "string"
           },
           "result": {
-            "additionalProperties": true,
-            "title": "Result",
-            "type": "object"
+            "$ref": "#/components/schemas/DomainCheck"
           }
         },
         "required": [
@@ -813,6 +835,128 @@
           "days"
         ],
         "title": "DomainCard",
+        "type": "object"
+      },
+      "DomainCheck": {
+        "description": "Everything one run of :func:`check_domain` found, storable as JSON.\n\n``failed_checks`` names the checks (``dmarc``, ``spf``, ``dkim``, ``mail``) whose lookups\nfailed. Their record fields are empty for that reason, not because nothing is published,\nunless :func:`carry_forward` filled them in from an earlier check: ``carried`` maps each\ncheck it filled in to when that earlier check ran (ISO 8601), so the records and findings\nshown for it are from then.",
+        "properties": {
+          "carried": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Carried",
+            "type": "object"
+          },
+          "dkim": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Dkim",
+            "type": "object"
+          },
+          "dmarc_inherited_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dmarc Inherited From"
+          },
+          "dmarc_record": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dmarc Record"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "failed_checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed Checks",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "mta_sts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mta Sts"
+          },
+          "mx": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mx",
+            "type": "array"
+          },
+          "spf_lookups": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spf Lookups"
+          },
+          "spf_record": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spf Record"
+          },
+          "tls_rpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tls Rpt"
+          }
+        },
+        "required": [
+          "domain"
+        ],
+        "title": "DomainCheck",
         "type": "object"
       },
       "DomainCoverage": {
@@ -1342,6 +1486,28 @@
       "FailingSubnet": {
         "description": "A source range that sent mail failing DMARC.",
         "properties": {
+          "as_org": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Org"
+          },
+          "asn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asn"
+          },
           "country": {
             "anyOf": [
               {
@@ -1465,6 +1631,52 @@
           "folders"
         ],
         "title": "FetcherOut",
+        "type": "object"
+      },
+      "Finding": {
+        "description": "One observation about a domain's records.\n\n``code`` is a stable slug the interface and the stored history key on; ``message`` is one\nsentence for the domain owner, naming the concrete value involved. ``check`` is the part of\n:func:`check_domain` that found it (``dmarc``, ``spf``, ``dkim``, ``mail``), set there and\nkept with the stored check; it is left out of the dict while unset.",
+        "properties": {
+          "check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "title": "Finding",
         "type": "object"
       },
       "Flag": {
@@ -3595,6 +3807,14 @@
         "title": "SetupState",
         "type": "object"
       },
+      "Severity": {
+        "enum": [
+          "problem",
+          "warning",
+          "info"
+        ],
+        "type": "string"
+      },
       "SubdomainTraffic": {
         "description": "Mail with a header-from below the policy domain.",
         "properties": {
@@ -3946,6 +4166,28 @@
           }
         },
         "summary": "List Alerts",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/api/alerts/counts": {
+      "get": {
+        "description": "How many alerts are open and acknowledged, and the open ones by kind.",
+        "operationId": "alert_counts_api_alerts_counts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertCountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Alert Counts",
         "tags": [
           "alerts"
         ]

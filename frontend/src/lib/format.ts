@@ -3,7 +3,7 @@
  * the clock has 24 hours, whatever the browser's own language.
  */
 
-import { day as formatDay, moment as formatMoment } from "@jmerhar/jigkit/format";
+import { calendarDate, day as formatDay, moment as formatMoment } from "@jmerhar/jigkit/format";
 
 /** The locale every date is written in. */
 export const LOCALE = "en-GB";
@@ -13,6 +13,9 @@ export const moment = (iso: string): string => formatMoment(iso, LOCALE);
 
 /** An ISO date (YYYY-MM-DD) as people read it: "18 Oct 2026". */
 export const day = (iso: string): string => formatDay(iso, LOCALE);
+
+/** The day of a moment in the reader's own time zone: "18 Oct 2026". */
+export const dayOf = (iso: string): string => day(calendarDate(new Date(iso)));
 
 const counts = new Intl.NumberFormat(LOCALE);
 const shares = new Intl.NumberFormat(LOCALE, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -39,6 +42,12 @@ export function country(code: string | null): string {
   } catch {
     return code;
   }
+}
+
+/** An autonomous system with its name, "AS64500 Example Transit"; "Unknown" without a number. */
+export function network(asn: number | null | undefined, org: string | null | undefined): string {
+  if (asn === null || asn === undefined) return "Unknown";
+  return org ? `AS${asn} ${org}` : `AS${asn}`;
 }
 
 const shortDays = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", timeZone: "UTC" });

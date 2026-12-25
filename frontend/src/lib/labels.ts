@@ -127,3 +127,13 @@ const OUTCOMES: Record<string, Status> = {
 export function messageOutcome(outcome: string): Status {
   return OUTCOMES[outcome] ?? { label: outcome, tone: "neutral" };
 }
+
+const DNS_LOOKUPS: Record<string, string> = {
+  dmarc: "The DMARC lookup",
+  spf: "The SPF lookup",
+  dkim: "The DKIM lookups",
+  mail: "The MX, MTA-STS and TLS-RPT lookups",
+};
+
+/** The lookups behind one part of a DNS check, as a sentence's subject: "The SPF lookup". */
+export const dnsLookups = (part: string): string => DNS_LOOKUPS[part] ?? `The ${part} lookup`;

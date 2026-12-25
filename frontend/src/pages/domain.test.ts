@@ -66,7 +66,8 @@ describe("Domain", () => {
     page();
     await screen.findByText("Partly enforcing");
     const sources = region("Failing sources");
-    expect(sources.getByRole("rowheader", { name: /198\.51\.100\.0\/24/ }).closest("tr")).toHaveTextContent("Netherlands230");
+    expect(sources.getByRole("rowheader", { name: /198\.51\.100\.0\/24/ }).closest("tr")).toHaveTextContent("NetherlandsAS64500 Example Transit230");
+    expect(sources.getByRole("rowheader", { name: /203\.0\.113\.0\/24/ }).closest("tr")).toHaveTextContent("UnknownUnknown13");
     expect(sources.getByRole("rowheader", { name: "Unknown" })).toBeInTheDocument();
     expect(sources.getByRole("link", { name: "IP geolocation by DB-IP" })).toHaveAttribute("href", "https://db-ip.com");
     const forwarding = region("Forwarding");
@@ -90,7 +91,10 @@ describe("Domain", () => {
     expect(dns.getByText("3 of 10 DNS lookups")).toBeInTheDocument();
     expect(dns.getByText("v=DKIM1; k=rsa; p=MIIB")).toBeInTheDocument();
     expect(dns.getByText("mx2.example.com")).toBeInTheDocument();
-    expect(dns.getByText(/could not finish: mta_sts/)).toBeInTheDocument();
+    expect(dns.getByText("The SPF lookup failed at the last check; showing what was found on 3 Dec 2026.")).toBeInTheDocument();
+    expect(
+      dns.getByText("The MX, MTA-STS and TLS-RPT lookups failed at the last check, so what it would show is not known yet."),
+    ).toBeInTheDocument();
     expect(dns.getByText("The SPF record changed.")).toBeInTheDocument();
     await fireEvent.click(dns.getByRole("button", { name: "Check DNS now" }));
     expect(await dns.findByRole("status")).toHaveTextContent(/check DNS/);
@@ -119,6 +123,7 @@ describe("Domain", () => {
     page({ "GET /domains/example.com": { ...data, dns: { ...data.dns!, result, changes: [] } } });
     expect(await screen.findByText("No findings: the records look right.")).toBeInTheDocument();
     expect(screen.getByText("inherited from example.net")).toBeInTheDocument();
+    expect(screen.queryByText(/failed at the last check/)).not.toBeInTheDocument();
   });
 
   it("shows the policy's history and a mismatch with what is published", async () => {

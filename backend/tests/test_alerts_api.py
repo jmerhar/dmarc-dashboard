@@ -1,4 +1,4 @@
-"""The alerts' API: listing them, and acknowledging one so it stops asking for attention."""
+"""The alerts' API: listing and counting them, and acknowledging one to stop it asking."""
 
 from __future__ import annotations
 
@@ -59,6 +59,7 @@ async def stored(app: FastAPI, alert_id: int) -> Alert:
     ("method", "path"),
     [
         ("GET", "/api/alerts"),
+        ("GET", "/api/alerts/counts"),
         ("POST", "/api/alerts/1/acknowledge"),
         ("POST", "/api/alerts/1/unacknowledge"),
     ],
@@ -211,3 +212,55 @@ async def test_acknowledging_needs_the_write_header(new_client, user, app) -> No
 
     assert response.status_code == 403
     assert (await stored(app, alert_id)).status == "open"
+
+
+async def test_counts_leave_out_resolved_alerts_and_ignored_domains(client, user, app) -> None:
+    async with session_scope(app.state.services.sessionmaker, write=True) as db:
+        followed = Domain(name="example.com")
+        ignored = Domain(name="example.net", ignored=True)
+        db.add_all([followed, ignored])
+        await db.flush()
+        specs = [
+            ("actionable", "open", followed.id),
+            ("actionable", "open", None),
+            ("suspicious", "open", followed.id),
+            ("operational", "open", None),
+            ("suspicious", "acknowledged", followed.id),
+            ("operational", "acknowledged", None),
+            ("actionable", "resolved", followed.id),
+            ("actionable", "open", ignored.id),
+            ("suspicious", "acknowledged", ignored.id),
+        ]
+        db.add_all(
+            Alert(
+                key=f"key-{n}",
+                kind=kind,
+                code="test",
+                domain_id=domain_id,
+                title="t",
+                details={},
+                status=status,
+                first_seen=SEEN,
+                last_seen=SEEN,
+            )
+            for n, (kind, status, domain_id) in enumerate(specs)
+        )
+
+    response = await client.get("/api/alerts/counts")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "open": 4,
+        "acknowledged": 2,
+        "by_kind": {"actionable": 2, "suspicious": 1, "operational": 1},
+    }
+
+
+async def test_counts_without_alerts_are_zero(client, user) -> None:
+    body = (await client.get("/api/alerts/counts")).json()
+
+    assert body == {
+        "open": 0,
+        "acknowledged": 0,
+        "by_kind": {"actionable": 0, "suspicious": 0, "operational": 0},
+    }

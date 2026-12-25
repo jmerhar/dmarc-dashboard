@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "./App.svelte";
-import { ME, NO_MAILBOX, alert, domainData, fakeApi, fakeAuthenticator, fetcherData, overviewData, refuse, report, reportPage, settings } from "./testing";
+import { ME, NO_MAILBOX, alert, alertCounts, domainData, fakeApi, fakeAuthenticator, fetcherData, overviewData, refuse, report, reportPage, settings } from "./testing";
 
 afterEach(() => {
   localStorage.clear();
@@ -208,6 +208,7 @@ describe("the dashboard's pages", () => {
     "GET /reports/7": report(),
     "GET /alerts": [alert(), alert({ id: 2, status: "acknowledged" }), alert({ id: 3 })],
     "POST /alerts/1/acknowledge": alert({ status: "acknowledged" }),
+    "GET /alerts/counts": alertCounts(2),
     "GET /fetcher": fetcherData(),
   });
 
@@ -247,9 +248,29 @@ describe("the dashboard's pages", () => {
   });
 
   it("shows no count on the tab when nothing is open", async () => {
-    const { api } = fakeApi({ ...answers(), "GET /alerts": [alert({ status: "acknowledged" })] });
+    const { api } = fakeApi({ ...answers(), "GET /alerts/counts": alertCounts(0) });
     render(App, { api, authenticator: fakeAuthenticator() });
     await screen.findByRole("heading", { name: "Overview" });
     await waitFor(() => expect(screen.getByRole("link", { name: /^Alerts/ })).toHaveTextContent(/^Alerts$/));
+  });
+
+  it("keeps the count on the tab when counting fails", async () => {
+    let fail = false;
+    const { api } = fakeApi({
+      ...answers(),
+      "GET /alerts/counts": () => (fail ? refuse(500, "boom") : alertCounts(3)),
+      "POST /alerts/1/acknowledge": () => {
+        fail = true;
+        return alert({ status: "acknowledged" });
+      },
+    });
+    render(App, { api, authenticator: fakeAuthenticator() });
+    const tab = await screen.findByRole("link", { name: /^Alerts/ });
+    await waitFor(() => expect(tab).toHaveTextContent("3"));
+
+    await fireEvent.click(tab);
+    await fireEvent.click((await screen.findAllByRole("button", { name: "Acknowledge" }))[0]!);
+    await waitFor(() => expect(screen.getAllByText("Acknowledged").length).toBeGreaterThan(1));
+    expect(tab).toHaveTextContent("3");
   });
 });

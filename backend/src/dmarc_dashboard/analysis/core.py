@@ -169,6 +169,10 @@ class FailingSubnet:
     country: str | None
     #: How many distinct failing addresses the range holds.
     sources: int
+    #: The network most of the range's looked-up failing addresses belong to, and its name;
+    #: None when none of them has been looked up or none has a known network.
+    asn: int | None = None
+    as_org: str | None = None
 
 
 @dataclass(frozen=True)
@@ -397,6 +401,7 @@ def failing_subnets(
     for subnet, count in messages.items():
         representative = best[subnet][1]
         info = ip_info.get(representative)
+        asn, as_org = _common_network(sources[subnet], ip_info)
         result.append(
             FailingSubnet(
                 subnet=subnet,
@@ -404,9 +409,37 @@ def failing_subnets(
                 representative_ip=representative,
                 country=info.country if info else None,
                 sources=len(sources[subnet]),
+                asn=asn,
+                as_org=as_org,
             )
         )
     return sorted(result, key=lambda item: (-item.messages, item.subnet))
+
+
+def _common_network(
+    addresses: set[str], ip_info: Mapping[str, IpInfo]
+) -> tuple[int | None, str | None]:
+    """The network most of ``addresses`` belong to, with its name, among those looked up.
+
+    Addresses count once each; of networks equally common, the lowest number wins, so the
+    choice does not depend on the order the addresses were seen in. The name is the one most
+    of that network's addresses carry, since a lookup database can rename an organisation
+    between downloads.
+    """
+    networks: Counter[int] = Counter()
+    names: dict[int, Counter[str]] = defaultdict(Counter)
+    for address in addresses:
+        info = ip_info.get(address)
+        if info is None or info.asn is None:
+            continue
+        networks[info.asn] += 1
+        if info.as_org:
+            names[info.asn][info.as_org] += 1
+    if not networks:
+        return None, None
+    asn = min(networks, key=lambda number: (-networks[number], number))
+    org = min(names[asn], key=lambda name: (-names[asn][name], name), default=None)
+    return asn, org
 
 
 def country_totals(subnets: Sequence[FailingSubnet]) -> list[CountryTotal]:

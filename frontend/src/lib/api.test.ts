@@ -75,6 +75,7 @@ describe("Api", () => {
     await real.report(7);
     await real.alerts();
     await real.alerts("resolved");
+    await real.alertCounts();
     await real.acknowledge(3);
     await real.unacknowledge(3);
     await real.fetcherStatus();
@@ -89,6 +90,7 @@ describe("Api", () => {
       "/api/reports/7",
       "/api/alerts?show=active",
       "/api/alerts?show=resolved",
+      "/api/alerts/counts",
       "/api/alerts/3/acknowledge",
       "/api/alerts/3/unacknowledge",
       "/api/fetcher",

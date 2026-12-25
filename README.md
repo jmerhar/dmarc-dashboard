@@ -34,6 +34,9 @@ mailbox on a schedule. Everything else is set up in the browser.
   while they last and resolve themselves; new ones go out through
   [Apprise](https://github.com/caronc/apprise/wiki) (email, ntfy, Signal, Telegram, Slack and
   many more).
+- **Ignores domains you don't own.** Anyone who can send mail to the report address can make a
+  domain appear, so a domain can be ignored from its page: its reports are still kept, but it
+  leaves the overview, the DNS checks and the alerts until it is followed again.
 
 Source addresses are looked up offline in DB-IP's free databases, downloaded once a month, so no
 address is sent to a third-party service.

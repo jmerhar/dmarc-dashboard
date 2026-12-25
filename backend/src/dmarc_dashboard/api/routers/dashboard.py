@@ -12,12 +12,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from jigkit.models import utcnow
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...analysis import Scope, Thresholds
@@ -43,11 +43,12 @@ from ...analysis.mismatch import PolicyMismatch, policy_mismatches
 from ...analysis.readiness import DomainReadiness, enforcement_readiness
 from ...analysis.trends import DayPoint, daily_series
 from ...appconfig import read_config
+from ...dns_checks import DomainCheck, Finding
 from ...dnsstate import followed_domains, latest_dns_checks, published_policy
-from ...models import Alert, Domain, FetchRequest, Report
+from ...models import Alert, DnsCheck, Domain, FetchRequest, Report
 from ...thresholds import resolve
 from ..deps import DbDep, get_user
-from .alerts import AlertOut, alert_out
+from .alerts import AlertCounts, AlertOut, alert_out, count_alerts
 
 router = APIRouter(tags=["dashboard"], dependencies=[Depends(get_user)])
 
@@ -80,13 +81,6 @@ class DomainCard:
 
 
 @dataclass(frozen=True)
-class AlertCounts:
-    actionable: int
-    suspicious: int
-    operational: int
-
-
-@dataclass(frozen=True)
 class OverviewOut:
     since: datetime
     until: datetime
@@ -101,9 +95,20 @@ class OverviewOut:
 
 @dataclass(frozen=True)
 class DnsState:
+    """A domain's latest DNS check: what it found, and what changed since the one before."""
+
     checked_at: datetime
-    result: dict[str, Any]
-    changes: list[dict[str, Any]]
+    result: DomainCheck
+    changes: list[Finding]
+
+    @classmethod
+    def of(cls, check: DnsCheck) -> DnsState:
+        """The state a stored check holds, with any keys missing from it at their defaults."""
+        return cls(
+            check.checked_at,
+            DomainCheck.from_dict(check.result),
+            [Finding.from_dict(change) for change in check.changes],
+        )
 
 
 @dataclass(frozen=True)
@@ -264,16 +269,6 @@ async def overview(db: DbDep, days: Days = 30) -> OverviewOut:
                 days=series.get(name) or _no_mail(since, until),
             )
         )
-    kinds = dict(
-        (
-            await db.execute(
-                select(Alert.kind, func.count())
-                .outerjoin(Domain, Domain.id == Alert.domain_id)
-                .where(Alert.status == "open", or_(Domain.id.is_(None), Domain.ignored.is_(False)))
-                .group_by(Alert.kind)
-            )
-        ).all()
-    )
     return OverviewOut(
         since=since,
         until=until,
@@ -281,11 +276,7 @@ async def overview(db: DbDep, days: Days = 30) -> OverviewOut:
         ignored_domains=sorted(
             (await db.execute(select(Domain.name).where(Domain.ignored.is_(True)))).scalars()
         ),
-        alerts=AlertCounts(
-            actionable=kinds.get("actionable", 0),
-            suspicious=kinds.get("suspicious", 0),
-            operational=kinds.get("operational", 0),
-        ),
+        alerts=(await count_alerts(db)).by_kind,
         reports=core.overview.reports,
         messages=core.totals.messages,
         aligned_pass=core.totals.aligned_pass,
@@ -329,7 +320,7 @@ async def domain_detail(name: str, db: DbDep, days: Days = 30) -> DomainOut:
         selectors=await dkim_selectors(db, scope),
         failing_subnets=await all_failing_subnets(db, scope, thresholds),
         countries=await all_country_totals(db, scope, thresholds),
-        dns=DnsState(check.checked_at, check.result, check.changes) if check else None,
+        dns=DnsState.of(check) if check else None,
         mismatch=mismatches[0] if mismatches else None,
         alerts=[alert_out(alert) for alert in alerts],
     )

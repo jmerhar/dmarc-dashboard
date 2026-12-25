@@ -14,6 +14,7 @@ from jigkit.db import session_scope
 from jigkit.models import utcnow
 from sqlalchemy import select
 
+from dmarc_dashboard.dns_checks import DomainCheck, Finding
 from dmarc_dashboard.models import Alert, AppConfig, DnsCheck, FetchRequest
 
 pytestmark = pytest.mark.usefixtures("no_network")
@@ -236,8 +237,15 @@ async def test_a_domain_in_depth(client: httpx.AsyncClient, user, app) -> None:
                 DnsCheck(
                     domain_id=com.id,
                     checked_at=RECENT,
+                    # Stored without the keys later checks add, which take their defaults.
                     result={"domain": "example.com", "dmarc_record": "v=DMARC1; p=reject"},
-                    changes=[{"code": "dmarc_changed"}],
+                    changes=[
+                        {
+                            "code": "dmarc_changed",
+                            "severity": "info",
+                            "message": "The DMARC record changed.",
+                        }
+                    ],
                 ),
                 DnsCheck(domain_id=net.id, result={"dmarc_record": "v=DMARC1; p=quarantine"}),
                 alert("open", "actionable", domain_id=com.id, first_seen=older),
@@ -259,8 +267,29 @@ async def test_a_domain_in_depth(client: httpx.AsyncClient, user, app) -> None:
     # Only this domain's senders.
     assert sum(sender["messages"] for sender in body["senders"]) == 10
     # The latest check's record, compared with what reporters saw.
-    assert body["dns"]["result"]["dmarc_record"] == "v=DMARC1; p=reject"
-    assert body["dns"]["changes"] == [{"code": "dmarc_changed"}]
+    assert body["dns"]["result"] == {
+        "domain": "example.com",
+        "dmarc_record": "v=DMARC1; p=reject",
+        "dmarc_inherited_from": None,
+        "spf_record": None,
+        "spf_lookups": None,
+        "dkim": {},
+        "mx": [],
+        "mta_sts": None,
+        "tls_rpt": None,
+        "findings": [],
+        "failed_checks": [],
+        "carried": {},
+    }
+    assert body["dns"]["changes"] == [
+        {
+            "code": "dmarc_changed",
+            "severity": "info",
+            "message": "The DMARC record changed.",
+            "detail": None,
+            "check": None,
+        }
+    ]
     assert body["mismatch"]["published"]["p"] == "reject"
     assert body["mismatch"]["reported"]["p"] == "none"
     assert body["mismatch"]["mismatch"] is True
@@ -273,13 +302,35 @@ async def test_an_unreadable_dmarc_record_compares_nothing(client, user, app) ->
     async with build(app) as b:
         await b.report("example.com", record(), begin=RECENT, p="none")
         com = await b.domain("example.com")
-        b.db.add(DnsCheck(domain_id=com.id, result={"dmarc_record": None}))
+        b.db.add(DnsCheck(domain_id=com.id, result={"domain": "example.com", "dmarc_record": None}))
 
     body = (await client.get("/api/domains/example.com")).json()
 
-    assert body["dns"]["result"] == {"dmarc_record": None}
+    assert body["dns"]["result"]["dmarc_record"] is None
     assert body["mismatch"]["published"] is None
     assert body["mismatch"]["mismatch"] is False
+
+
+async def test_a_stored_check_comes_back_whole(client, user, app) -> None:
+    check = DomainCheck(
+        "example.com",
+        dmarc_record="v=DMARC1; p=reject",
+        spf_record="v=spf1 -all",
+        spf_lookups=0,
+        dkim={"s1": "v=DKIM1; p=AAAA", "gone": None},
+        mx=["mx.example.com"],
+        findings=[Finding("dns_lookup_failed", "warning", "SPF failed.", {"check": "spf"}, "spf")],
+        failed_checks=["spf"],
+        carried={"spf": "2026-12-03T06:00:00+00:00"},
+    )
+    async with build(app) as b:
+        await b.report("example.com", record(), begin=RECENT)
+        com = await b.domain("example.com")
+        b.db.add(DnsCheck(domain_id=com.id, result=check.to_dict()))
+
+    body = (await client.get("/api/domains/example.com")).json()
+
+    assert body["dns"]["result"] == check.to_dict()
 
 
 async def test_the_settings_thresholds_reach_the_analysis(client, user, app) -> None:

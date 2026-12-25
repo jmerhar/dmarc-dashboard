@@ -47,8 +47,8 @@
 
   /** Count the open alerts for the badge; a failure leaves the badge as it was. */
   async function countAlerts(): Promise<void> {
-    const active = await api.alerts("active").catch(() => null);
-    if (Array.isArray(active)) openAlerts = active.filter((alert) => alert.status === "open").length;
+    const counts = await api.alertCounts().catch(() => null);
+    if (typeof counts?.open === "number") openAlerts = counts.open;
   }
 
   const loggedIn = $derived(stage === "ready" && me !== null);

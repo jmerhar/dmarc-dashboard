@@ -37,6 +37,7 @@ export type ReportSummary = Schemas["ReportSummary"];
 export type Report = Schemas["ReportOut"];
 export type ReportRecord = Schemas["RecordOut"];
 export type Alert = Schemas["AlertOut"];
+export type AlertCounts = Schemas["AlertCountsOut"];
 export type Fetcher = Schemas["FetcherOut"];
 export type FetchRun = Schemas["RunOut"];
 export type Label = Schemas["LabelOut"];
@@ -45,32 +46,6 @@ export type LabelIn = Schemas["LabelIn"];
 export type AlertFilter = "active" | "resolved" | "all";
 /** The work the fetcher can be asked to do at once. */
 export type WorkKind = Schemas["RequestIn"]["kind"];
-
-/**
- * A DNS check as the API stores it (dns_checks.DomainCheck.to_dict), which the schema leaves an
- * open object.
- */
-export interface DnsResult {
-  domain: string;
-  dmarc_record: string | null;
-  dmarc_inherited_from?: string | null;
-  spf_record: string | null;
-  spf_lookups: number | null;
-  dkim: Record<string, string | null>;
-  mx: string[];
-  mta_sts: string | null;
-  tls_rpt: string | null;
-  findings: DnsFinding[];
-  failed_checks: string[];
-}
-
-/** One DNS finding: a problem, a warning or information, with a sentence about it. */
-export interface DnsFinding {
-  code: string;
-  severity: string;
-  message: string;
-  detail?: unknown;
-}
 
 /** The header every write carries; the API refuses a write without it. */
 export const WRITE_HEADER = writeHeader("dmarc-dashboard");
@@ -147,6 +122,8 @@ export class Api extends ApiClient {
   }
 
   alerts = (show: AlertFilter = "active") => this.request<Alert[]>("GET", "/alerts", undefined, { show });
+  /** How many alerts are open and acknowledged, without the alerts themselves. */
+  alertCounts = () => this.request<AlertCounts>("GET", "/alerts/counts");
   acknowledge = (id: number) => this.request<Alert>("POST", `/alerts/${id}/acknowledge`);
   unacknowledge = (id: number) => this.request<Alert>("POST", `/alerts/${id}/unacknowledge`);
 

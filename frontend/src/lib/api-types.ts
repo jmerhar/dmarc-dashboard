@@ -64,6 +64,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/alerts/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alert Counts
+         * @description How many alerts are open and acknowledged, and the open ones by kind.
+         */
+        get: operations["alert_counts_api_alerts_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/alerts/{alert_id}/acknowledge": {
         parameters: {
             query?: never;
@@ -717,7 +737,10 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /** AlertCounts */
+        /**
+         * AlertCounts
+         * @description Alerts by kind.
+         */
         AlertCounts: {
             /** Actionable */
             actionable: number;
@@ -725,6 +748,17 @@ export interface components {
             operational: number;
             /** Suspicious */
             suspicious: number;
+        };
+        /**
+         * AlertCountsOut
+         * @description How many alerts ask for attention, for a badge that need not fetch the list.
+         */
+        AlertCountsOut: {
+            /** Acknowledged */
+            acknowledged: number;
+            by_kind: components["schemas"]["AlertCounts"];
+            /** Open */
+            open: number;
         };
         /** AlertOut */
         AlertOut: {
@@ -958,21 +992,19 @@ export interface components {
             /** Selector */
             selector: string | null;
         };
-        /** DnsState */
+        /**
+         * DnsState
+         * @description A domain's latest DNS check: what it found, and what changed since the one before.
+         */
         DnsState: {
             /** Changes */
-            changes: {
-                [key: string]: unknown;
-            }[];
+            changes: components["schemas"]["Finding"][];
             /**
              * Checked At
              * Format: date-time
              */
             checked_at: string;
-            /** Result */
-            result: {
-                [key: string]: unknown;
-            };
+            result: components["schemas"]["DomainCheck"];
         };
         /**
          * DomainCard
@@ -1005,6 +1037,46 @@ export interface components {
             policy_status: string | null;
             /** Readiness */
             readiness: string | null;
+        };
+        /**
+         * DomainCheck
+         * @description Everything one run of :func:`check_domain` found, storable as JSON.
+         *
+         *     ``failed_checks`` names the checks (``dmarc``, ``spf``, ``dkim``, ``mail``) whose lookups
+         *     failed. Their record fields are empty for that reason, not because nothing is published,
+         *     unless :func:`carry_forward` filled them in from an earlier check: ``carried`` maps each
+         *     check it filled in to when that earlier check ran (ISO 8601), so the records and findings
+         *     shown for it are from then.
+         */
+        DomainCheck: {
+            /** Carried */
+            carried?: {
+                [key: string]: string;
+            };
+            /** Dkim */
+            dkim?: {
+                [key: string]: string | null;
+            };
+            /** Dmarc Inherited From */
+            dmarc_inherited_from?: string | null;
+            /** Dmarc Record */
+            dmarc_record?: string | null;
+            /** Domain */
+            domain: string;
+            /** Failed Checks */
+            failed_checks?: string[];
+            /** Findings */
+            findings?: components["schemas"]["Finding"][];
+            /** Mta Sts */
+            mta_sts?: string | null;
+            /** Mx */
+            mx?: string[];
+            /** Spf Lookups */
+            spf_lookups?: number | null;
+            /** Spf Record */
+            spf_record?: string | null;
+            /** Tls Rpt */
+            tls_rpt?: string | null;
         };
         /**
          * DomainCoverage
@@ -1211,6 +1283,10 @@ export interface components {
          * @description A source range that sent mail failing DMARC.
          */
         FailingSubnet: {
+            /** As Org */
+            as_org?: string | null;
+            /** Asn */
+            asn?: number | null;
             /** Country */
             country: string | null;
             /** Messages */
@@ -1242,6 +1318,28 @@ export interface components {
             pending: string[];
             /** Runs */
             runs: components["schemas"]["RunOut"][];
+        };
+        /**
+         * Finding
+         * @description One observation about a domain's records.
+         *
+         *     ``code`` is a stable slug the interface and the stored history key on; ``message`` is one
+         *     sentence for the domain owner, naming the concrete value involved. ``check`` is the part of
+         *     :func:`check_domain` that found it (``dmarc``, ``spf``, ``dkim``, ``mail``), set there and
+         *     kept with the stored check; it is left out of the dict while unset.
+         */
+        Finding: {
+            /** Check */
+            check?: string | null;
+            /** Code */
+            code: string;
+            /** Detail */
+            detail?: {
+                [key: string]: unknown;
+            } | null;
+            /** Message */
+            message: string;
+            severity: components["schemas"]["Severity"];
         };
         /**
          * Flag
@@ -2040,6 +2138,8 @@ export interface components {
             /** Required */
             required: boolean;
         };
+        /** @enum {string} */
+        Severity: "problem" | "warning" | "info";
         /**
          * SubdomainTraffic
          * @description Mail with a header-from below the policy domain.
@@ -2223,6 +2323,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    alert_counts_api_alerts_counts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertCountsOut"];
                 };
             };
         };
