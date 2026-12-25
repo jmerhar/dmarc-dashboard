@@ -37,7 +37,7 @@ async def log_in(
     services.throttle.succeeded(address)
     token = await SESSIONS.open(db, user.id, request.headers.get("user-agent", ""))
     cookies.issue(response, request, services.settings, token)
-    return cookies.describe(user, services.settings)
+    return cookies.describe(user)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -50,9 +50,9 @@ async def log_out(request: Request, response: Response, db: DbDep, services: Ser
 
 
 @router.get("/me")
-async def me(session: SessionDep, services: ServicesDep) -> Me:
+async def me(session: SessionDep) -> Me:
     """The user logged in."""
-    return cookies.describe(session.user, services.settings)
+    return cookies.describe(session.user)
 
 
 @router.get("/sessions")

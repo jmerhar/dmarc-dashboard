@@ -11,7 +11,7 @@ async def test_setup_is_needed_until_someone_exists(client: httpx.AsyncClient) -
 
     response = await client.post(
         "/api/setup",
-        json={"name": " Ana ", "login": " ANA ", "password": PASSWORD, "language": "pt-PT"},
+        json={"name": " Ana ", "login": " ANA ", "password": PASSWORD},
     )
 
     assert response.status_code == 201
@@ -19,8 +19,6 @@ async def test_setup_is_needed_until_someone_exists(client: httpx.AsyncClient) -
         "id": 1,
         "name": "Ana",
         "login": "ana",
-        "language": "pt-PT",
-        "notifications": True,
     }
     assert (await client.get("/api/auth/me")).json()["login"] == "ana"
     assert (await client.get("/api/setup")).json() == {"required": False}
@@ -45,14 +43,9 @@ async def test_two_setups_at_once_make_one_account(new_client) -> None:
     assert sorted(answer.status_code for answer in answers) == [201, 409]
 
 
-async def test_setup_wants_a_long_password_and_a_known_language(client: httpx.AsyncClient) -> None:
+async def test_setup_wants_a_long_password(client: httpx.AsyncClient) -> None:
     short = await client.post("/api/setup", json={"name": "A", "login": "a", "password": "short"})
     assert (short.status_code, short.json()["detail"]) == (422, "password_too_short")
-
-    made = await client.post(
-        "/api/setup", json={"name": "A", "login": "a", "password": PASSWORD, "language": "klingon"}
-    )
-    assert made.json()["language"] is None
 
 
 async def test_logging_in_and_out(user, new_client) -> None:

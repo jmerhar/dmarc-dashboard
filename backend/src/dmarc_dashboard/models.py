@@ -64,8 +64,6 @@ class User(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(100))
     login: Mapped[str] = mapped_column(String(100), unique=True)
     password_hash: Mapped[str] = mapped_column(String(200))
-    #: The language the interface uses for them, or None to follow their browser.
-    language: Mapped[str | None] = mapped_column(String(10), nullable=True)
     #: The handle their passkeys carry in place of anything that identifies them; made with the
     #: first passkey.
     webauthn_handle: Mapped[bytes | None] = mapped_column(

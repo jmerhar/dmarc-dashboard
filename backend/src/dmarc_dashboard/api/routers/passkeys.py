@@ -171,4 +171,4 @@ async def log_in_with_passkey(
     token = await SESSIONS.open(db, passkey.user_id, request.headers.get("user-agent", ""))
     cookies.issue(response, request, services.settings, token)
     clear_ceremony(response, name=CEREMONY_COOKIE, path=CEREMONY_PATH)
-    return cookies.describe(passkey.user, services.settings)
+    return cookies.describe(passkey.user)

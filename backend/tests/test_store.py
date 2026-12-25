@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -230,3 +231,15 @@ def test_the_extension_follows_the_bytes(data: bytes, suffix: str) -> None:
 def test_names_are_safe_on_any_file_system() -> None:
     report = a_report(org="Mail / Receiver: Inc.", domain="..")
     assert archive_name(report, b"<x/>") == "Mail_Receiver_Inc!unknown!1772323200!1772409599.xml"
+
+
+async def test_concurrent_copies_store_one_report(sessionmaker, data_dir: Path) -> None:
+    """Writing transactions wait for each other rather than failing on the database's lock."""
+
+    async def keep_writing():
+        async with session_scope(sessionmaker, write=True) as db:
+            return await store_report(db, data_dir, a_file(), a_report(), "import:report.xml")
+
+    results = await asyncio.gather(*(keep_writing() for _ in range(3)))
+    assert sorted(r.status for r in results) == ["duplicate", "duplicate", "new"]
+    assert await count(sessionmaker, ReportRow) == 1

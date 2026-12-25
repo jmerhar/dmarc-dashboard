@@ -1,13 +1,12 @@
 """Every request and response body. The interface's TypeScript types are generated from these
 through the OpenAPI schema (`make openapi`), so a change here shows up there as a type error."""
 
-from datetime import datetime
-from typing import Any
+from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
 
-#: The languages the interface is written in; a user's choice must be one of them.
-LANGUAGES = ("en", "pt-PT")
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Out(BaseModel):
@@ -26,7 +25,6 @@ class SetupIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     login: str = Field(min_length=1, max_length=100)
     password: str = Field(max_length=200)
-    language: str | None = None
 
 
 class LoginIn(BaseModel):
@@ -40,14 +38,10 @@ class Me(BaseModel):
     id: int
     name: str
     login: str
-    language: str | None
-    #: Whether a test notification can be sent: NOTIFY_URL is set.
-    notifications: bool
 
 
 class MeUpdate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    language: str | None = None
 
 
 class PasswordChange(BaseModel):
@@ -79,3 +73,109 @@ class PasskeyIn(BaseModel):
 
 class PasskeyLogin(BaseModel):
     credential: dict[str, Any]
+
+
+class MailboxIn(BaseModel):
+    """The IMAP mailbox reports are read from."""
+
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(993, ge=1, le=65535)
+    security: Literal["tls", "starttls"] = "tls"
+    username: str = Field(min_length=1, max_length=255)
+    #: None keeps the password already saved.
+    password: str | None = Field(None, max_length=500)
+    folders: list[Annotated[str, Field(min_length=1, max_length=255)]] = Field(
+        default_factory=lambda: ["INBOX"], min_length=1, max_length=20
+    )
+    search: str | None = Field(None, max_length=500)
+    after_fetch: Literal["leave", "read", "move"] = "leave"
+    after_fetch_folder: str | None = Field(None, max_length=255)
+    fetch_interval_minutes: int = Field(30, ge=5, le=1440)
+    fetch_since: date | None = None
+
+    @model_validator(mode="after")
+    def _move_needs_a_folder(self) -> MailboxIn:
+        if self.after_fetch == "move" and not (self.after_fetch_folder or "").strip():
+            raise ValueError("moving messages needs a folder to move them to")
+        return self
+
+
+class MailboxOut(BaseModel):
+    """The mailbox as saved, without its password, and how it answered last."""
+
+    configured: bool
+    host: str | None
+    port: int
+    security: str
+    username: str | None
+    password_set: bool
+    folders: list[str]
+    search: str | None
+    after_fetch: str
+    after_fetch_folder: str | None
+    fetch_interval_minutes: int
+    fetch_since: date | None
+    #: ``ok``, ``auth_failed`` or ``error`` after the last fetch; None before the first.
+    status: str | None
+    error: str | None
+    checked_at: datetime | None
+
+
+class FolderCountOut(BaseModel):
+    folder: str
+    exists: bool
+    candidates: int
+
+
+class ConnectionTestOut(BaseModel):
+    """What a connection test found: the folders, or why it could not log in."""
+
+    ok: bool
+    auth_failed: bool = False
+    problem: str | None = None
+    folders: list[FolderCountOut] = Field(default_factory=list)
+
+
+class AlertsIn(BaseModel):
+    """Where alerts go, and when they are raised."""
+
+    #: An Apprise URL; None keeps the saved one, an empty string removes it.
+    notify_url: str | None = Field(None, max_length=2000)
+    notify_resolved: bool = False
+    #: Overrides of the alert thresholds, by name; a name left out takes its default.
+    thresholds: dict[str, float] = Field(default_factory=dict)
+
+
+class ThresholdOut(BaseModel):
+    name: str
+    label: str
+    value: float
+    default: float
+
+
+class AlertsOut(BaseModel):
+    #: The saved URL with its password or token hidden.
+    notify_url: str | None
+    notify_url_set: bool
+    notify_resolved: bool
+    thresholds: list[ThresholdOut]
+
+
+class NotifyTestIn(BaseModel):
+    #: The URL to try; None tries the saved one.
+    notify_url: str | None = Field(None, max_length=2000)
+
+
+class EnrichmentIn(BaseModel):
+    geoip_enabled: bool
+    rdns_enabled: bool
+
+
+class EnrichmentOut(EnrichmentIn):
+    attribution: str
+
+
+class SettingsOut(BaseModel):
+    mailbox: MailboxOut
+    alerts: AlertsOut
+    enrichment: EnrichmentOut

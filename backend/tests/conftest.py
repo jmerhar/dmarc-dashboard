@@ -37,7 +37,7 @@ NOTIFY_URL = "ntfy://ntfy.test/dmarc-dashboard"
 @pytest.fixture
 def settings(data_dir: Path) -> Settings:
     """Settings pointed at the throwaway directory, serving no built interface."""
-    return Settings(data_dir=data_dir, static_dir=None, notify_url=NOTIFY_URL)
+    return Settings(data_dir=data_dir, static_dir=None)
 
 
 @pytest.fixture

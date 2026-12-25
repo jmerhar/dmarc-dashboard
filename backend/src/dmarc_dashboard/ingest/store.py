@@ -119,9 +119,10 @@ async def store_report(
 ) -> Stored:
     """Archive ``file`` and add ``report``'s rows, unless the report is already kept.
 
-    Runs in the caller's transaction and flushes but does not commit. If another process stores
-    the same report between the check and the insert, the unique constraints refuse the second
-    and this returns a duplicate.
+    Runs in the caller's transaction, which should be a writing one (``session_scope(...,
+    write=True)``), and flushes but does not commit. If another process stores the same report
+    between the check and the insert anyway, the unique constraints refuse the second and this
+    returns a duplicate.
     """
     digest = sha256(file.data)
     existing = await _existing(db, report, digest)

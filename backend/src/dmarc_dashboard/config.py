@@ -20,10 +20,9 @@ class Settings(AppSettings):
 
     login_attempts_per_minute: int = 10
 
-    # Where notifications go, as an Apprise URL (mailto://, signal://, ntfy:// and many more). It
-    # can carry a password, so it can instead be read from a file, such as a Docker secret.
-    notify_url: str | None = None
-    notify_url_file: Path | None = None
+    #: The migrations' script directory, relative to the working directory: the fetcher and the
+    #: maintenance commands check the database is at its head before they touch it.
+    alembic_dir: Path = Path("alembic")
 
 
 @lru_cache

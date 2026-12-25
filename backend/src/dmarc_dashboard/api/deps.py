@@ -1,7 +1,7 @@
 """Request dependencies and the services the application holds for its lifetime."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Annotated
 
@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from ..auth import SESSION_COOKIE, SESSIONS
 from ..config import Settings
+from ..mail.base import MailSource
+from ..mail.imap import ImapConfig, ImapSource
 from ..models import Session, User
 
 
@@ -32,6 +34,8 @@ class Services:
     #: Held while the first account is made, so two browsers racing through setup cannot both
     #: make one.
     setup_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    #: Opens a mailbox for a connection test; a test passes one that answers without a server.
+    mailbox: Callable[[ImapConfig], MailSource] = ImapSource
 
 
 def build_services(settings: Settings, sender: Sender | None = None) -> Services:
@@ -51,9 +55,18 @@ def get_services(request: Request) -> Services:
     return request.app.state.services
 
 
+#: Methods that change nothing; any other request's transaction takes the write lock up front.
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
 async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
-    """A session for one request, committed when the handler succeeds and rolled back if not."""
-    async with session_scope(get_services(request).sessionmaker) as session:
+    """A session for one request, committed when the handler succeeds and rolled back if not.
+
+    A request that may change something begins as a writing transaction, so it waits for the
+    fetcher's write instead of failing with "database is locked" after reading.
+    """
+    write = request.method not in SAFE_METHODS
+    async with session_scope(get_services(request).sessionmaker, write=write) as session:
         yield session
 
 

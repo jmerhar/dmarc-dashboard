@@ -57,7 +57,7 @@ async def ingest(
 ) -> Stored:
     """Parse and keep one report; raises :class:`ReportError` when it is not one."""
     report = parse_report(file.xml)
-    async with session_scope(sessionmaker) as db:
+    async with session_scope(sessionmaker, write=True) as db:
         return await store_report(db, data_dir, file, report, source)
 
 

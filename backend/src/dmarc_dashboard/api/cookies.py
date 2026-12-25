@@ -26,12 +26,10 @@ def clear(response: Response, request: Request, settings: Settings) -> None:
     clear_session_cookie(response, request, name=SESSION_COOKIE, secure=settings.cookie_secure)
 
 
-def describe(user: User, settings: Settings) -> Me:
+def describe(user: User) -> Me:
     """The user logged in, as the interface sees them."""
     return Me(
         id=user.id,
         name=user.name,
         login=user.login,
-        language=user.language,
-        notifications=bool(settings.notify_url),
     )

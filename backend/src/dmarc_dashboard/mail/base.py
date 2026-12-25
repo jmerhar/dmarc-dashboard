@@ -62,7 +62,7 @@ class FolderCount:
 
     folder: str
     exists: bool
-    #: Messages the fetcher would consider: those with attachments, since the start date.
+    #: Messages the fetcher would read: those since the start date that match the search.
     candidates: int
 
 
