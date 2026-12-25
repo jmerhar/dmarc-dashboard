@@ -18,8 +18,9 @@ from sqlalchemy import text
 from .. import __summary__, __version__
 from ..auth import WRITE_HEADER_VALUE
 from ..config import Settings, get_settings
+from ..vault import load_vault
 from .deps import build_services
-from .routers import account, auth, notes, passkeys, setup
+from .routers import account, auth, passkeys, setup
 
 API_PREFIX = "/api"
 #: The app's name and description in each language the interface has, for its manifest.
@@ -42,6 +43,7 @@ def create_app(settings: Settings | None = None, sender: Sender | None = None) -
         # Again here, since a reloading development server runs the application in a process of
         # its own that never runs __main__.
         configure_logging(settings)
+        load_vault(settings.data_dir)
         services = build_services(settings, sender)
         app.state.services = services
         try:
@@ -64,7 +66,7 @@ def create_app(settings: Settings | None = None, sender: Sender | None = None) -
     )
     # Each route that acts on an account asks for the session itself (SessionDep or UserDep);
     # setup and the two logins are the only routes open without one.
-    for module in (setup, auth, passkeys, account, notes):
+    for module in (setup, auth, passkeys, account):
         app.include_router(module.router, prefix=API_PREFIX)
     # Every write needs the interface's header and, with an Origin, the app's own; with the
     # SameSite=Lax session cookie this is the second of two locks against cross-site writes.

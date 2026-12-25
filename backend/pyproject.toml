@@ -9,9 +9,9 @@ description = "Fetches DMARC aggregate reports from a mailbox, archives them per
 requires-python = ">=3.14"
 license = "MIT"
 dependencies = [
-    # Settings, database, migrations, logging, logins, passkeys, notifications and the web
-    # building blocks. Pinned exactly; Dependabot proposes each new release.
-    "jigkit[auth,db,notify,passkeys,web]==0.25.1",
+    # Settings, database, migrations, logging, logins, passkeys, encrypted columns, notifications
+    # and the web building blocks. Pinned exactly; Dependabot proposes each new release.
+    "jigkit[auth,crypto,db,notify,passkeys,web]==0.25.1",
     "fastapi>=0.141,<1",
     "uvicorn[standard]>=0.52",
     "sqlalchemy[asyncio]>=2.0.52",
@@ -21,6 +21,12 @@ dependencies = [
     "pydantic-settings>=2.15",
     # Time zones for TZ, which the slim base image may not carry.
     "tzdata>=2026.5",
+    # Reports are XML from strangers: parsed without entity expansion or external references.
+    "defusedxml>=0.7.1",
+    # DNS checks of the published DMARC, SPF and DKIM records, and reverse lookups of sources.
+    "dnspython>=2.7",
+    # The offline IP-to-country and IP-to-ASN databases.
+    "maxminddb>=2.6",
 ]
 
 [project.optional-dependencies]

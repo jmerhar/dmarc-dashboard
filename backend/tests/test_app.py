@@ -49,4 +49,4 @@ async def test_the_built_interface_is_served_beside_the_api(data_dir: Path) -> N
 def test_the_schema_export_builds_the_app(tmp_path: Path) -> None:
     from dmarc_dashboard.api.schema import build_app
 
-    assert "/api/notes" in build_app(tmp_path).openapi()["paths"]
+    assert "/api/setup" in build_app(tmp_path).openapi()["paths"]

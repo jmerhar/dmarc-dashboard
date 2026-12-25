@@ -1,0 +1,232 @@
+"""Keeping reports: the archive on disk, the rows, and duplicates."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from jigkit.db import create_engine, create_sessionmaker, session_scope
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from dmarc_dashboard.ingest import store
+from dmarc_dashboard.ingest.store import archive_name, extension, store_report
+from dmarc_dashboard.ingest.types import (
+    AuthResult,
+    PolicyOverride,
+    PublishedPolicy,
+    Record,
+    Report,
+    ReportFile,
+)
+from dmarc_dashboard.models import AuthResult as AuthResultRow
+from dmarc_dashboard.models import Base, Domain
+from dmarc_dashboard.models import Record as RecordRow
+from dmarc_dashboard.models import Report as ReportRow
+
+BEGIN = datetime(2026, 3, 1, tzinfo=UTC)
+END = datetime(2026, 3, 1, 23, 59, 59, tzinfo=UTC)
+
+
+def a_report(report_id: str = "r-1", org: str = "receiver.example", domain: str = "example.com"):
+    """A report with one record carrying both kinds of authentication result."""
+    return Report(
+        org_name=org,
+        org_email="dmarc@receiver.example",
+        report_id=report_id,
+        begin=BEGIN,
+        end=END,
+        policy=PublishedPolicy(domain=domain, p="reject", sp="quarantine", pct=100, adkim="r"),
+        records=(
+            Record(
+                source_ip="192.0.2.10",
+                count=3,
+                disposition="none",
+                dkim="pass",
+                spf="fail",
+                header_from=domain,
+                envelope_from="bounce.esp.example",
+                reasons=(PolicyOverride("forwarded", "via a list"),),
+                auth_results=(
+                    AuthResult("dkim", domain, "pass", selector="s1"),
+                    AuthResult("spf", "bounce.esp.example", "pass", scope="mfrom"),
+                ),
+            ),
+        ),
+        version="1.0",
+        errors=("one record skipped",),
+    )
+
+
+def a_file(data: bytes = b"<feedback/>", name: str = "report.xml") -> ReportFile:
+    """A report file whose bytes stand for what arrived."""
+    return ReportFile(filename=name, data=data, xml=b"<feedback/>")
+
+
+@pytest.fixture
+async def sessionmaker(data_dir: Path) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """A schema in the throwaway data directory."""
+    engine = create_engine(f"sqlite+aiosqlite:///{data_dir / 'test.db'}")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    yield create_sessionmaker(engine)
+    await engine.dispose()
+
+
+async def keep(sessionmaker, data_dir, file, report, source="import:report.xml"):
+    """Store one report in a transaction of its own."""
+    async with session_scope(sessionmaker) as db:
+        return await store_report(db, data_dir, file, report, source)
+
+
+async def count(sessionmaker, model) -> int:
+    """How many rows ``model``'s table holds."""
+    async with session_scope(sessionmaker) as db:
+        return (await db.execute(select(func.count()).select_from(model))).scalar_one()
+
+
+async def test_a_new_report_is_archived_and_stored(sessionmaker, data_dir: Path) -> None:
+    stored = await keep(sessionmaker, data_dir, a_file(b"\x1f\x8b gzip bytes"), a_report())
+
+    assert stored.status == "new"
+    assert stored.domain == "example.com"
+    async with session_scope(sessionmaker) as db:
+        row = await db.get(ReportRow, stored.report_id)
+        assert row is not None
+        assert row.domain.name == "example.com"
+        assert (
+            row.file_path
+            == "reports/example.com/2026/receiver.example!example.com!1772323200!1772409599.xml.gz"
+        )
+        assert (row.p, row.sp, row.pct, row.adkim, row.aspf) == (
+            "reject",
+            "quarantine",
+            100,
+            "r",
+            None,
+        )
+        assert row.errors == ["one record skipped"]
+        assert row.source == "import:report.xml"
+        record = (await db.execute(select(RecordRow))).scalar_one()
+        assert record.reasons == [{"type": "forwarded", "comment": "via a list"}]
+        assert sorted((a.kind, a.selector, a.scope) for a in record.auth_results) == [
+            ("dkim", "s1", None),
+            ("spf", None, "mfrom"),
+        ]
+    assert (data_dir / row.file_path).read_bytes() == b"\x1f\x8b gzip bytes"
+
+
+async def test_the_same_bytes_are_a_duplicate(sessionmaker, data_dir: Path) -> None:
+    first = await keep(sessionmaker, data_dir, a_file(), a_report())
+    second = await keep(sessionmaker, data_dir, a_file(), a_report(report_id="other"))
+
+    assert second.status == "duplicate"
+    assert second.report_id == first.report_id
+    assert await count(sessionmaker, ReportRow) == 1
+
+
+async def test_the_same_reporter_and_id_are_a_duplicate(sessionmaker, data_dir: Path) -> None:
+    await keep(sessionmaker, data_dir, a_file(b"<a/>"), a_report())
+    second = await keep(sessionmaker, data_dir, a_file(b"<b/>"), a_report())
+
+    assert second.status == "duplicate"
+    assert await count(sessionmaker, RecordRow) == 1
+    assert await count(sessionmaker, AuthResultRow) == 2
+
+
+async def test_another_reporters_id_is_a_different_report(sessionmaker, data_dir: Path) -> None:
+    await keep(sessionmaker, data_dir, a_file(b"<a/>"), a_report())
+    second = await keep(sessionmaker, data_dir, a_file(b"<b/>"), a_report(org="other.example"))
+
+    assert second.status == "new"
+    assert await count(sessionmaker, Domain) == 1
+
+
+async def test_two_reports_with_one_name_keep_both_files(sessionmaker, data_dir: Path) -> None:
+    await keep(sessionmaker, data_dir, a_file(b"<a/>"), a_report("r-1"))
+    second = await keep(sessionmaker, data_dir, a_file(b"<b/>"), a_report("r-2"))
+
+    async with session_scope(sessionmaker) as db:
+        row = await db.get(ReportRow, second.report_id)
+    digest = store.sha256(b"<b/>")
+    assert row.file_path.endswith(f"!1772409599!{digest[:12]}.xml")
+    assert (data_dir / row.file_path).read_bytes() == b"<b/>"
+    assert len(list((data_dir / "reports/example.com/2026").iterdir())) == 2
+
+
+def test_a_file_already_holding_the_bytes_is_reused(tmp_path: Path) -> None:
+    (tmp_path / "name.xml").write_bytes(b"<a/>")
+
+    assert store._write_new(tmp_path, "name.xml", b"<a/>", "f" * 64) == tmp_path / "name.xml"
+    assert [p.name for p in tmp_path.iterdir()] == ["name.xml"]
+
+
+def test_a_third_report_under_a_taken_name_is_refused(tmp_path: Path) -> None:
+    digest = "a" * 64
+    (tmp_path / "name.xml").write_bytes(b"<1/>")
+    (tmp_path / f"name!{digest[:12]}.xml").write_bytes(b"<2/>")
+
+    with pytest.raises(FileExistsError):
+        store._write_new(tmp_path, "name.xml", b"<3/>", digest)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["name!aaaaaaaaaaaa.xml", "name.xml"]
+
+
+async def test_a_report_stored_by_another_process_first_is_a_duplicate(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check finds nothing, then the insert meets the other process's row."""
+    report = a_report()
+    await keep(sessionmaker, data_dir, a_file(b"<theirs/>"), report)
+    real = store._existing
+    calls = 0
+
+    async def miss_once(db, parsed, digest):
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else await real(db, parsed, digest)
+
+    monkeypatch.setattr(store, "_existing", miss_once)
+    stored = await keep(sessionmaker, data_dir, a_file(b"<mine/>"), report)
+
+    assert stored.status == "duplicate"
+    remaining = [p.read_bytes() for p in (data_dir / "reports/example.com/2026").iterdir()]
+    assert remaining == [b"<theirs/>"]
+
+
+async def test_an_integrity_error_that_is_not_a_duplicate_is_raised(
+    sessionmaker, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def nothing(db, parsed, digest):
+        return None
+
+    monkeypatch.setattr(store, "_existing", nothing)
+    bad = replace(a_report(), records=(replace(a_report().records[0], count=None),))
+
+    with pytest.raises(Exception, match="NOT NULL"):
+        await keep(sessionmaker, data_dir, a_file(), bad)
+
+
+def test_forgetting_leaves_a_file_with_other_bytes(tmp_path: Path) -> None:
+    path = tmp_path / "x.xml"
+    path.write_bytes(b"<winner/>")
+    store._forget(path, b"<loser/>")
+    assert path.exists()
+    store._forget(path, b"<winner/>")
+    assert not path.exists()
+    store._forget(path, b"<winner/>")
+
+
+@pytest.mark.parametrize(
+    ("data", "suffix"),
+    [(b"PK\x03\x04rest", ".zip"), (b"\x1f\x8brest", ".xml.gz"), (b"<?xml", ".xml")],
+)
+def test_the_extension_follows_the_bytes(data: bytes, suffix: str) -> None:
+    assert extension(data) == suffix
+
+
+def test_names_are_safe_on_any_file_system() -> None:
+    report = a_report(org="Mail / Receiver: Inc.", domain="..")
+    assert archive_name(report, b"<x/>") == "Mail_Receiver_Inc!unknown!1772323200!1772409599.xml"
