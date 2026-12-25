@@ -101,15 +101,19 @@ def open_report(filename: str, data: bytes, *, max_size: int = MAX_XML_SIZE) -> 
     return ReportFile(filename=filename, data=data, xml=xml)
 
 
-def report_files_in_message(raw: bytes, *, max_size: int = MAX_XML_SIZE) -> list[ReportFile]:
+def report_files_in_message(
+    raw: bytes, *, on_error: ErrorHandler | None = None, max_size: int = MAX_XML_SIZE
+) -> list[ReportFile]:
     """The report files attached to, or forming the body of, one RFC 5322 message.
 
     Every leaf part is considered, including those of forwarded messages and of multiparts
     nested in others. A part is a candidate when its content type is one reports are sent under
     or its file name ends like a report file's; candidates that do not open as reports are
-    logged and skipped, since a message may carry other attachments alongside a report.
+    skipped, since a message may carry other attachments alongside a report, and handed to
+    ``on_error`` (logged when there is none).
 
     :param raw: the message as fetched.
+    :param on_error: told the name of each candidate that did not open, and why.
     :param max_size: the most each report may decompress to.
     :returns: the reports that opened, in the order they appear; empty when there are none.
     """
@@ -122,13 +126,15 @@ def report_files_in_message(raw: bytes, *, max_size: int = MAX_XML_SIZE) -> list
         candidates += 1
         filename = part.get_filename() or f"attachment-{candidates}{_suffix_for(part)}"
         payload = part.get_payload(decode=True)
-        if not payload:
-            logger.info("Skipped %s: empty", filename)
-            continue
         try:
+            if not payload:
+                raise ReportError("empty")
             found.append(open_report(filename, payload, max_size=max_size))
         except ReportError as error:
-            logger.info("Skipped %s: %s", filename, error)
+            if on_error is None:
+                logger.info("Skipped %s: %s", filename, error)
+            else:
+                on_error(filename, error)
     return found
 
 

@@ -18,10 +18,9 @@ from ..analysis.inventory import sender_inventory
 from ..analysis.mismatch import policy_mismatches
 from ..analysis.trends import anomalies
 from ..appconfig import read_config
-from ..dns_checks import DmarcParseError, parse_dmarc
+from ..dnsstate import latest_dns_checks, published_policy
 from ..models import DnsCheck, Domain
 from ..thresholds import resolve
-from .conditions import latest_dns_checks
 from .engine import Condition
 
 #: Days back from today whose anomalies are raised: reports arrive a day or two after the day
@@ -184,21 +183,9 @@ async def _mismatch_conditions(
     for name, check in await latest_dns_checks(db):
         if name not in names or await _changed_recently(db, names[name], now):
             continue
-        record = check.result.get("dmarc_record")
-        try:
-            parsed = parse_dmarc(record) if record else None
-        except DmarcParseError:
-            parsed = None
-        if parsed is None:
-            continue
-        published[names[name]] = {
-            "p": parsed.p,
-            "sp": parsed.sp,
-            "np": parsed.np,
-            "pct": parsed.pct,
-            "adkim": parsed.adkim,
-            "aspf": parsed.aspf,
-        }
+        policy = published_policy(check)
+        if policy is not None:
+            published[names[name]] = policy
     if not published:
         return []
     conditions: list[Condition] = []

@@ -13,7 +13,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..appconfig import mailbox_configured, read_config
-from ..models import DnsCheck, Domain, FetchRun, Report, User
+from ..dnsstate import latest_dns_checks
+from ..models import Domain, FetchRun, Report, User
 from ..thresholds import resolve
 from .engine import Condition
 
@@ -21,22 +22,6 @@ from .engine import Condition
 ALERTING_SEVERITIES = {"problem", "warning"}
 #: DNS changes that suggest someone weakened the domain's protection.
 SUSPICIOUS_CHANGES = {"dmarc_policy_weakened"}
-
-
-async def latest_dns_checks(db: AsyncSession) -> list[tuple[str, DnsCheck]]:
-    """Each domain's most recent DNS check, with the domain's name."""
-    latest = (
-        select(DnsCheck.domain_id, func.max(DnsCheck.id).label("id"))
-        .group_by(DnsCheck.domain_id)
-        .subquery()
-    )
-    rows = await db.execute(
-        select(Domain.name, DnsCheck)
-        .join(latest, latest.c.domain_id == Domain.id)
-        .join(DnsCheck, DnsCheck.id == latest.c.id)
-        .order_by(Domain.name)
-    )
-    return list(rows.all())
 
 
 def _finding_key(domain: str, finding: dict[str, Any], prefix: str) -> str:
