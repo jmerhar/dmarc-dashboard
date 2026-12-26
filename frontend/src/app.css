@@ -7,6 +7,49 @@
 @import "@jmerhar/jigkit/styles/base.css";
 
 /*
+ * The palette: an indigo accent on cool neutral greys, which keeps the accent apart from the
+ * charts' blue and orange and from the status colours (jigkit's danger, positive and warning,
+ * unchanged). Every text pairing clears 4.5:1: the accent on the surface, the page and the soft
+ * accent, the accent's text on the accent, and the muted grey on all three. The surfaces stay
+ * jigkit's, which the series colours below were validated against. The manifest's colours
+ * (api/app.py) and index.html's theme-color follow the page background and the accent.
+ */
+:root {
+  --bg: #f6f6fa;
+  --text: #1c1d27;
+  --muted: #5c5f70;
+  --line: #dadbe4;
+  --accent: #5534c4;
+  --accent-text: #ffffff;
+  --accent-soft: #eeebfb;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235c5f70' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #17181d;
+    --text: #e8e9ef;
+    --muted: #9fa2b3;
+    --line: #34363f;
+    --accent: #a996f7;
+    --accent-text: #15112d;
+    --accent-soft: #282242;
+    --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239fa2b3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #17181d;
+  --text: #e8e9ef;
+  --muted: #9fa2b3;
+  --line: #34363f;
+  --accent: #a996f7;
+  --accent-text: #15112d;
+  --accent-soft: #282242;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239fa2b3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/*
  * The charts' two series, validated with the dataviz palette checker against jigkit's surfaces
  * (#ffffff light, #212427 dark): blue for mail that passed DMARC, orange for mail that failed.
  * The light orange sits under 3:1 against white, so every chart has a legend and a table view.

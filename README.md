@@ -1,5 +1,9 @@
 # DMARC Dashboard
 
+[![CI](https://github.com/jmerhar/dmarc-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/jmerhar/dmarc-dashboard/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/jmerhar/dmarc-dashboard/graph/badge.svg)](https://codecov.io/gh/jmerhar/dmarc-dashboard)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Fetches DMARC aggregate reports from a mailbox, archives them per domain, and shows what they say:
 who sends mail as your domains, what passes and what fails, whether your policy can be tightened,
 and what needs fixing. It checks your published DNS records every day and sends an alert when
@@ -9,6 +13,8 @@ It runs as two containers from one image: the web application, and a fetcher tha
 mailbox on a schedule. Everything else is set up in the browser.
 
 ## What it does
+
+![The overview: three domains with their policy, readiness, pass rate and daily messages](docs/screenshot.png)
 
 - **Fetches reports over IMAP** from any mailbox (Gmail, Outlook.com, Fastmail, iCloud, your own
   server), from the folders you choose, leaving the mail untouched unless you ask for it to be
@@ -112,6 +118,7 @@ make dev        # the stack with hot reload: the API on :8000, the interface on 
 make test-integration   # the IMAP source against a GreenMail container (needs Docker)
 make openapi    # after changing the API: re-export the schema and the interface's types
 make lockfile   # after changing frontend/package.json: regenerate its lockfile (needs Docker)
+make screenshot # re-render docs/screenshot.png from synthetic reports (needs Chrome)
 ```
 
 The schema, the generated types and the lockfile are committed; `make check` fails while the
@@ -134,6 +141,7 @@ foundations and [devtools](https://github.com/jmerhar/devtools) for its build to
 | `backend/tests/` | pytest, against a throwaway database per test; `integration/` needs Docker |
 | `frontend/src/` | the interface: `App.svelte`, `pages/`, `components/`, `lib/` |
 | `frontend/icons/app-icon.svg` | the home-screen icon; `make app-icons` renders `frontend/public/icons/` |
+| `bin/demo.py` | the screenshot's synthetic reports for `example.com`, `example.org` and `example.net`, imported into a throwaway data directory and captured with headless Chrome |
 
 ## Credits
 

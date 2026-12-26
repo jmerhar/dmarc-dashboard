@@ -1,5 +1,5 @@
 .PHONY: install dev up down logs shell build test test-backend test-frontend test-integration \
-        coverage lint openapi contract check migrate revision release clean
+        coverage lint openapi contract check migrate revision app-icons screenshot release clean
 
 VENV := backend/.venv
 
@@ -79,6 +79,9 @@ revision: ## Create a migration from the models: make revision M="add a column"
 
 app-icons: ## Render the home-screen icons from frontend/icons/app-icon.svg (needs rsvg-convert)
 	.devtools/bin/app-icons.sh
+
+screenshot: ## Render docs/screenshot.png from synthetic reports (needs Chrome)
+	$(VENV)/bin/python bin/demo.py
 
 release: ## Cut a release: make release V=X.Y.Z (commits and tags; pushing publishes)
 	.devtools/bin/release.sh $(V)

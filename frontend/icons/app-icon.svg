@@ -1,8 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- The favicon's page on an opaque square: home screens fill a transparent icon with a colour
-       of their own. The drawing stays within the central circle Android keeps when it crops an
-       icon to its own shape (radius 40% of the side). `make app-icons` renders the PNGs. -->
-  <rect width="512" height="512" fill="#2f6f5e"/>
-  <path d="M188 150h100l52 52v160H188z" fill="#ffffff"/>
-  <path d="M288 150v52h52" fill="#cfe5dd"/>
+  <!-- The favicon's envelope and shield on an opaque square: home screens fill a transparent icon
+       with a colour of their own. The drawing stays within the central circle Android keeps when
+       it crops an icon to its own shape (radius 40% of the side). `make app-icons` renders the
+       PNGs. -->
+  <rect width="512" height="512" fill="#5534c4"/>
+  <g transform="translate(256 256) scale(5.5) translate(-33 -34.75)">
+    <rect x="5" y="11" width="38" height="27" rx="4" fill="#ffffff"/>
+    <path d="M5 13l19 13 19-13z" fill="#cdc3f8"/>
+    <path d="M45 23l14 5v10c0 8.5-5.5 14.5-14 18.5C36.5 52.5 31 46.5 31 38V28z" fill="#5534c4"
+          stroke="#ffffff" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M38.5 39.5l5 5 8.5-9" fill="none" stroke="#ffffff" stroke-width="6"
+          stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>

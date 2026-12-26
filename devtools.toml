@@ -31,7 +31,7 @@ coverage = true
 [icons]
 svg = "frontend/icons/app-icon.svg"
 out = "frontend/public/icons"
-background = "#2f6f5e"
+background = "#5534c4"
 
 # Every check `make lint` runs.
 [lint]

@@ -28,8 +28,8 @@ API_PREFIX = "/api"
 APP_NAME = "DMARC Dashboard"
 WORDS = {"en": (APP_NAME, __summary__)}
 #: The splash screen behind the icon while the app opens, and the colour of the system bars.
-BACKGROUND = "#f7f6f2"
-THEME = "#2f6f5e"
+BACKGROUND = "#f6f6fa"
+THEME = "#5534c4"
 
 
 def create_app(settings: Settings | None = None, sender: Sender | None = None) -> FastAPI:
