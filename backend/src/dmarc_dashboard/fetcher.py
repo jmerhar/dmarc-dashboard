@@ -14,7 +14,9 @@ read is recorded as failed and passed over rather than read again on every round
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
@@ -26,6 +28,7 @@ from email.policy import default as default_policy
 from pathlib import Path
 from typing import Any
 
+import dns.asyncresolver
 from jigkit.db import create_engine, create_sessionmaker, session_scope
 from jigkit.migrations import wait_for_current_schema
 from jigkit.models import utcnow
@@ -628,6 +631,32 @@ def _header(headers, name: str) -> str | None:
     return text[:500] if text else None
 
 
+def resolver_for(servers: str | None) -> dns.asyncresolver.Resolver:
+    """A resolver asking ``servers`` (comma- or space-separated addresses), or the system's.
+
+    Raises :class:`ValueError` for an entry that is not an IP address.
+    """
+    names = [name for name in re.split(r"[,\s]+", servers or "") if name]
+    if not names:
+        return dns.asyncresolver.Resolver()
+    for name in names:
+        ipaddress.ip_address(name)
+    resolver = dns.asyncresolver.Resolver(configure=False)
+    resolver.nameservers = names
+    return resolver
+
+
+def build_fetcher(settings: Settings, sessionmaker: async_sessionmaker[AsyncSession]) -> Fetcher:
+    """The service's fetcher, asking the configured DNS servers and raising alerts."""
+    return Fetcher(
+        settings,
+        sessionmaker,
+        dns_resolver=dns_checks.DnsResolver(resolver_for(settings.dns_servers)),
+        ptr_resolver=enrich.DnsResolver(resolver_for(settings.dns_servers)),
+        alerts=default_alert_hook(),
+    )
+
+
 def default_alert_hook() -> AlertHook | None:
     """The alert evaluation the service runs after work, and every so often otherwise."""
     from .alerts import evaluate
@@ -641,7 +670,7 @@ async def _with_fetcher(settings: Settings, work: Callable[[Fetcher], Awaitable[
 
     await require_current_schema(settings)
     engine = create_engine(settings.resolved_database_url)
-    fetcher = Fetcher(settings, create_sessionmaker(engine), alerts=default_alert_hook())
+    fetcher = build_fetcher(settings, create_sessionmaker(engine))
     try:
         return await work(fetcher)
     finally:
@@ -693,7 +722,7 @@ async def run_forever(settings: Settings) -> int:
         settings.resolved_database_url, settings.alembic_dir, timeout=SCHEMA_WAIT_SECONDS
     )
     engine = create_engine(settings.resolved_database_url)
-    fetcher = Fetcher(settings, create_sessionmaker(engine), alerts=default_alert_hook())
+    fetcher = build_fetcher(settings, create_sessionmaker(engine))
     logger.info("fetcher started")
     try:
         if interrupted := await fetcher.recover_interrupted():

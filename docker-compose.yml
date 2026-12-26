@@ -65,6 +65,10 @@ services:
     environment:
       TZ: ${TZ:-UTC}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # The DNS servers the daily checks and reverse lookups ask, such as 1.1.1.1,9.9.9.9; unset,
+      # the host's. Name public ones when the host's resolver answers differently for your own
+      # domains (split-horizon DNS, a local rewrite), or the checks see the wrong records.
+      DNS_SERVERS: ${DNS_SERVERS:-}
     # It waits for the web application's migrations itself, but starting after it saves the wait.
     depends_on:
       dmarc-dashboard:

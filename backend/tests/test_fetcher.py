@@ -1744,8 +1744,8 @@ def wiring(
         found.closed.append(self)
         await real_close(self)
 
-    def build(settings: Settings, sessionmaker, *, alerts) -> Fetcher:
-        """A fetcher on the stand-ins, with the alert hook the entry point chose."""
+    def build(settings: Settings, sessionmaker) -> Fetcher:
+        """A fetcher on the stand-ins, with the alert hook the service would choose."""
         built = Fetcher(
             settings,
             sessionmaker,
@@ -1753,7 +1753,7 @@ def wiring(
             dns_resolver=FakeDns(),
             ptr_resolver=FakePtr(),
             sender=RecordingSender(),
-            alerts=alerts,
+            alerts=fetcher.default_alert_hook(),
             http_get=FakeDownload(),
             clock=clock,
             heartbeat=tmp_path / "heartbeat",
@@ -1764,7 +1764,7 @@ def wiring(
     monkeypatch.setattr("dmarc_dashboard.cli.schema_is_current", schema_is_current)
     monkeypatch.setattr(AsyncEngine, "dispose", dispose)
     monkeypatch.setattr(Fetcher, "close", close)
-    monkeypatch.setattr(fetcher, "Fetcher", build)
+    monkeypatch.setattr(fetcher, "build_fetcher", build)
     monkeypatch.setattr(fetcher, "default_alert_hook", lambda: hook)
     return found
 
@@ -2109,3 +2109,19 @@ async def test_a_failed_download_is_not_tried_again_for_an_hour(
     service.http_get = FakeDownload()
     await service.refresh_geo()
     assert service._geo_failed_at is None
+
+
+def test_dns_servers_are_the_systems_unless_named() -> None:
+    assert fetcher.resolver_for(None).nameservers == fetcher.resolver_for("").nameservers
+    named = fetcher.resolver_for(" 192.0.2.53, 2001:db8::53  198.51.100.53 ")
+    assert named.nameservers == ["192.0.2.53", "2001:db8::53", "198.51.100.53"]
+    with pytest.raises(ValueError):
+        fetcher.resolver_for("dns.example.com")
+
+
+def test_the_service_asks_the_named_dns_servers(settings, sessionmaker) -> None:
+    settings.dns_servers = "192.0.2.53"
+    service = fetcher.build_fetcher(settings, sessionmaker)
+    assert service.dns_resolver._resolver.nameservers == ["192.0.2.53"]
+    assert service.ptr_resolver._resolver.nameservers == ["192.0.2.53"]
+    assert service.alerts is not None

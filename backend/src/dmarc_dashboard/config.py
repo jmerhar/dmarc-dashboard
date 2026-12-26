@@ -23,6 +23,11 @@ class Settings(AppSettings):
     #: The migrations' script directory, where the image keeps it (``ALEMBIC_DIR`` elsewhere): the
     #: fetcher and the maintenance commands check the database is at its head before they touch
     #: it.
+    #: The DNS servers the DNS checks and reverse lookups ask, comma-separated addresses; unset,
+    #: the system's. Checks need the records the rest of the internet sees, so a host whose own
+    #: resolver answers differently for the checked domains (split-horizon DNS) names public ones.
+    dns_servers: str | None = None
+
     alembic_dir: Path = Path("/app/alembic")
 
 
