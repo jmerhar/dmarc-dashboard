@@ -14,6 +14,7 @@ read is recorded as failed and passed over rather than read again on every round
 from __future__ import annotations
 
 import asyncio
+import functools
 import ipaddress
 import logging
 import re
@@ -653,8 +654,13 @@ def build_fetcher(settings: Settings, sessionmaker: async_sessionmaker[AsyncSess
         sessionmaker,
         dns_resolver=dns_checks.DnsResolver(resolver_for(settings.dns_servers)),
         ptr_resolver=enrich.DnsResolver(resolver_for(settings.dns_servers)),
-        alerts=default_alert_hook(),
+        alerts=_linking(default_alert_hook(), settings.public_url),
     )
+
+
+def _linking(hook: AlertHook | None, public_url: str | None) -> AlertHook | None:
+    """``hook`` with the dashboard's address, which its notifications link to."""
+    return functools.partial(hook, public_url=public_url) if hook is not None else None
 
 
 def default_alert_hook() -> AlertHook | None:

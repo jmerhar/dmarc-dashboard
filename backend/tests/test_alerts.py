@@ -138,11 +138,17 @@ async def test_new_alerts_go_out_once_in_one_message(sessionmaker) -> None:
     assert len(first.opened) == 2
     (sent,) = sender.sent
     assert sent.urls == [URL]
+    assert (sent.title, sent.body_format) == ("2 new DMARC alerts", "markdown")
     assert sent.body.splitlines() == [
-        "2 new DMARC alerts:",
+        "DMARC Dashboard raised 2 alerts.",
         "",
-        "- [actionable] title of b",
-        "- [operational] title of a",
+        "**To fix**",
+        "",
+        "- title of b",
+        "",
+        "**Monitoring**",
+        "",
+        "- title of a",
     ]
     assert all(a.notified_at == NOW for a in (await alerts(sessionmaker)).values())
 
@@ -155,9 +161,9 @@ async def test_a_notification_that_fails_is_sent_with_the_next(sessionmaker) -> 
     sender.accept = True
     await _evaluate(sessionmaker, sender, [condition("a"), condition("b")])
 
-    assert [s.body.splitlines()[0] for s in sender.sent] == [
-        "1 new DMARC alert:",
-        "2 new DMARC alerts:",
+    assert [s.title for s in sender.sent] == [
+        "1 new DMARC alert",
+        "2 new DMARC alerts",
     ]
 
 
@@ -183,11 +189,11 @@ async def test_resolutions_are_sent_when_wanted(sessionmaker) -> None:
     sender.accept = False
     await _evaluate(sessionmaker, sender, [condition("b")])
 
-    bodies = [s.body for s in sender.sent]
-    assert any(
-        body.startswith("1 DMARC alert resolved:\n\n- [actionable] title of a") for body in bodies
-    )
-    assert not any("never-sent" in body and "resolved" in body for body in bodies)
+    resolutions = [s for s in sender.sent if s.title.endswith("resolved")]
+    assert [s.title for s in resolutions] == ["1 DMARC alert resolved"]
+    assert "- title of a" in resolutions[0].body
+    assert resolutions[0].body_format == "markdown"
+    assert not any("never-sent" in s.body for s in resolutions)
 
 
 async def test_nothing_is_sent_without_a_url(sessionmaker) -> None:
@@ -201,7 +207,7 @@ def test_a_long_list_is_cut_short() -> None:
     many = [Alert(key=f"k{i}", kind="suspicious", title=f"t{i}", first_seen=NOW) for i in range(20)]
     body = compose(many, "heading")
     assert body.count("\n- ") == MAX_LISTED
-    assert body.endswith("…and 5 more; see the dashboard.")
+    assert body.endswith("…and 5 more.")
 
 
 async def _evaluate(sessionmaker, sender, gathered):
@@ -377,9 +383,9 @@ async def test_a_resolution_goes_out_after_its_alert_did(sessionmaker) -> None:
     await _evaluate(sessionmaker, sender, [condition("a")])
     await _evaluate(sessionmaker, sender, [])
 
-    assert [s.body.splitlines()[0] for s in sender.sent] == [
-        "1 new DMARC alert:",
-        "1 DMARC alert resolved:",
+    assert [s.title for s in sender.sent] == [
+        "1 new DMARC alert",
+        "1 DMARC alert resolved",
     ]
 
 
@@ -391,7 +397,7 @@ class SlowSender(RecordingSender):
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
 
-    async def send(self, urls, title, body) -> bool:
+    async def send(self, urls, title, body, *, body_format="text") -> bool:
         self.entered.set()
         await asyncio.wait_for(self.release.wait(), 10)
         return await super().send(urls, title, body)
@@ -441,9 +447,9 @@ async def test_only_resolutions_to_send_mark_nothing(sessionmaker) -> None:
     await add(sessionmaker, Domain(name="example.com"))
     await _evaluate(sessionmaker, sender, [])
 
-    assert [s.body.splitlines()[0] for s in sender.sent] == [
-        "1 new DMARC alert:",
-        "1 DMARC alert resolved:",
+    assert [s.title for s in sender.sent] == [
+        "1 new DMARC alert",
+        "1 DMARC alert resolved",
     ]
 
 
@@ -544,3 +550,66 @@ async def test_a_domain_ignored_after_its_conditions_were_gathered_is_not_alerte
     assert stored["dns:example.com:dmarc_no_rua"].status == "resolved"
     assert "dns:example.com:spf_missing" not in stored
     assert "example.com" not in sender.sent[0].body
+
+
+def test_report_text_cannot_add_formatting_links_or_html() -> None:
+    from dmarc_dashboard.alerts.engine import escape
+
+    assert escape("[click](https://evil.example) *bold* <img src=x> a_b `c` \\ & d") == (
+        "\\[click\\]\\(https://evil.example\\) \\*bold\\* &lt;img src=x&gt; "
+        "a\\_b \\`c\\` \\\\ &amp; d"
+    )
+
+
+def test_a_notification_names_the_domain_once_and_links_to_the_alerts() -> None:
+    domain = Domain(name="example.com")
+    listed = [
+        Alert(
+            key="k1",
+            kind="actionable",
+            title="example.com: SPF is missing",
+            first_seen=NOW,
+            domain=domain,
+        ),
+        Alert(key="k2", kind="operational", title="The mailbox refused the login", first_seen=NOW),
+        Alert(key="k3", kind="unexpected", title="something new", first_seen=NOW),
+    ]
+
+    body = compose(listed, "intro", "https://dmarc.example.com/")
+
+    assert body.splitlines() == [
+        "intro",
+        "",
+        "**To fix**",
+        "",
+        "- **example.com**: SPF is missing",
+        "",
+        "**Monitoring**",
+        "",
+        "- The mailbox refused the login",
+        "",
+        "**Unexpected**",
+        "",
+        "- something new",
+        "",
+        "[Open the alerts](https://dmarc.example.com/#/alerts)",
+    ]
+
+
+async def test_the_dashboards_address_reaches_the_notification(sessionmaker) -> None:
+    sender = RecordingSender()
+    await add(sessionmaker, AppConfig(id=1, notify_url=URL))
+
+    async def gather(db, now):
+        return [condition("a")]
+
+    original = gatherers.gather
+    gatherers.gather = gather
+    try:
+        await evaluate(
+            sessionmaker, sender, clock=lambda: NOW, public_url="https://dmarc.example.com"
+        )
+    finally:
+        gatherers.gather = original
+
+    assert sender.sent[0].body.endswith("[Open the alerts](https://dmarc.example.com/#/alerts)")

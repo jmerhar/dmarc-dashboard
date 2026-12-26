@@ -403,7 +403,7 @@ async def test_a_test_notification_leaves_the_database_free_for_writes(
     entered, release = asyncio.Event(), asyncio.Event()
 
     class SlowSender:
-        async def send(self, urls, title, body) -> bool:
+        async def send(self, urls, title, body, *, body_format="text") -> bool:
             entered.set()
             await asyncio.wait_for(release.wait(), 10)
             return True

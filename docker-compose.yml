@@ -65,6 +65,8 @@ services:
     environment:
       TZ: ${TZ:-UTC}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # The interface's address, as for the web service; alert notifications link to it.
+      PUBLIC_URL: ${PUBLIC_URL:-}
       # The DNS servers the daily checks and reverse lookups ask, such as 1.1.1.1,9.9.9.9; unset,
       # the host's. Name public ones when the host's resolver answers differently for your own
       # domains (split-horizon DNS, a local rewrite), or the checks see the wrong records.

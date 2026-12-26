@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -112,18 +113,53 @@ async def reconcile(db: AsyncSession, conditions: Iterable[Condition], now: date
     return outcome
 
 
+#: The heading each kind of alert is listed under in a notification.
+KIND_HEADINGS: dict[str, str] = {
+    "actionable": "To fix",
+    "suspicious": "Looks suspicious",
+    "operational": "Monitoring",
+}
+#: Characters that would start Markdown formatting or a link; report text can hold any of them.
+_MARKDOWN = re.compile(r"([\\`*_\[\]()])")
+
+
+def escape(text: str) -> str:
+    """``text`` as literal Markdown: no formatting, links or HTML from what a report contained."""
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return _MARKDOWN.sub(r"\\\1", text)
+
+
 def _line(alert: Alert) -> str:
-    """One alert as a line of a notification."""
-    return f"- [{alert.kind}] {alert.title}"
+    """One alert as a list item: its domain in bold, then what is wrong."""
+    domain = alert.domain.name if alert.domain else None
+    title = alert.title
+    if domain and title.startswith(f"{domain}: "):
+        title = title[len(domain) + 2 :]
+    return f"- **{escape(domain)}**: {escape(title)}" if domain else f"- {escape(title)}"
 
 
-def compose(alerts: list[Alert], heading: str) -> str:
-    """A notification's body listing ``alerts``, the most urgent first."""
+def compose(alerts: list[Alert], intro: str, public_url: str | None = None) -> str:
+    """A notification's Markdown body: ``alerts`` grouped by kind, the most urgent first.
+
+    Apprise renders it as HTML for email and passes it on to other destinations as written. With
+    ``public_url`` it ends with a link to the alerts page.
+    """
     ordered = sorted(alerts, key=lambda a: (KIND_ORDER.get(a.kind, 9), a.first_seen, a.key))
-    lines = [heading, ""] + [_line(alert) for alert in ordered[:MAX_LISTED]]
+    listed = ordered[:MAX_LISTED]
+    lines = [intro]
+    for kind in sorted({a.kind for a in listed}, key=lambda k: KIND_ORDER.get(k, 9)):
+        lines += ["", f"**{KIND_HEADINGS.get(kind, kind.capitalize())}**", ""]
+        lines += [_line(alert) for alert in listed if alert.kind == kind]
     if len(ordered) > MAX_LISTED:
-        lines.append(f"…and {len(ordered) - MAX_LISTED} more; see the dashboard.")
+        lines += ["", f"…and {len(ordered) - MAX_LISTED} more."]
+    if public_url:
+        lines += ["", f"[Open the alerts]({public_url.rstrip('/')}/#/alerts)"]
     return "\n".join(lines)
+
+
+def counted(count: int, what: str) -> str:
+    """``count`` with ``what`` in the singular or plural."""
+    return f"{count} {what}{'' if count == 1 else 's'}"
 
 
 @dataclass(frozen=True)
@@ -133,12 +169,16 @@ class Pending:
     url: str
     #: The open alerts not notified yet, and the notification listing them.
     alert_ids: list[int]
+    new_title: str | None
     new_body: str | None
     #: The resolutions to send; None when there are none or they are not wanted.
+    resolved_title: str | None
     resolved_body: str | None
 
 
-async def pending_notifications(db: AsyncSession, outcome: Outcome) -> Pending | None:
+async def pending_notifications(
+    db: AsyncSession, outcome: Outcome, public_url: str | None = None
+) -> Pending | None:
     """What needs sending: open alerts not yet notified, and resolutions if wanted.
 
     Acknowledged alerts are not sent. None when notifications are off, or their URL could not be
@@ -154,18 +194,27 @@ async def pending_notifications(db: AsyncSession, outcome: Outcome) -> Pending |
             )
         ).scalars()
     )
-    new_body = None
+    new_title = new_body = None
     if pending:
-        count = len(pending)
-        new_body = compose(pending, f"{count} new DMARC alert{'s' if count != 1 else ''}:")
-    resolved = [alert for alert in outcome.resolved if alert.notified_at is not None]
-    resolved_body = None
-    if config.notify_resolved and resolved:
-        count = len(resolved)
-        resolved_body = compose(
-            resolved, f"{count} DMARC alert{'s' if count != 1 else ''} resolved:"
+        new_title = f"{counted(len(pending), 'new DMARC alert')}"
+        new_body = compose(
+            pending, f"DMARC Dashboard raised {counted(len(pending), 'alert')}.", public_url
         )
-    return Pending(config.notify_url, [alert.id for alert in pending], new_body, resolved_body)
+    resolved = [alert for alert in outcome.resolved if alert.notified_at is not None]
+    resolved_title = resolved_body = None
+    if config.notify_resolved and resolved:
+        resolved_title = f"{counted(len(resolved), 'DMARC alert')} resolved"
+        resolved_body = compose(
+            resolved, f"These no longer hold: {counted(len(resolved), 'alert')}.", public_url
+        )
+    return Pending(
+        config.notify_url,
+        [alert.id for alert in pending],
+        new_title,
+        new_body,
+        resolved_title,
+        resolved_body,
+    )
 
 
 async def send(sender: Sender, pending: Pending) -> bool:
@@ -176,11 +225,16 @@ async def send(sender: Sender, pending: Pending) -> bool:
     """
     accepted = False
     if pending.new_body is not None:
-        accepted = await sender.send([pending.url], TITLE, pending.new_body)
+        accepted = await sender.send(
+            [pending.url], pending.new_title or TITLE, pending.new_body, body_format="markdown"
+        )
         if not accepted:
             logger.warning("the notification of %d alerts was not accepted", len(pending.alert_ids))
     if pending.resolved_body is not None and not await sender.send(
-        [pending.url], TITLE, pending.resolved_body
+        [pending.url],
+        pending.resolved_title or TITLE,
+        pending.resolved_body,
+        body_format="markdown",
     ):
         logger.warning("the notification of resolved alerts was not accepted")
     return accepted
@@ -200,8 +254,11 @@ async def evaluate(
     sender: Sender,
     *,
     clock: Callable[[], datetime] = utcnow,
+    public_url: str | None = None,
 ) -> Outcome:
     """Gather the conditions that hold, reconcile the alerts with them, and notify.
+
+    ``public_url`` is the dashboard's address, which the notifications link to.
 
     The reconciliation is one short writing transaction and the sending happens after it has
     committed, so the fetcher and the web application can write while a notification is on its
@@ -215,7 +272,7 @@ async def evaluate(
         conditions = await gather(db, now)
     async with session_scope(sessionmaker, write=True) as db:
         outcome = await reconcile(db, conditions, now)
-        pending = await pending_notifications(db, outcome)
+        pending = await pending_notifications(db, outcome, public_url)
     if pending is not None and await send(sender, pending):
         async with session_scope(sessionmaker, write=True) as db:
             await mark_notified(db, pending.alert_ids, now)
