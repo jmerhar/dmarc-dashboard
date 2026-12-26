@@ -72,7 +72,9 @@ Open http://127.0.0.1:8000. The first visit walks through three steps:
 
 The settings page changes all of it later. The few settings that belong to the deployment rather
 than the application, such as `PUBLIC_URL` for a reverse proxy and the user the containers run
-as, are environment variables explained in `docker-compose.yml`.
+as, are environment variables explained in `docker-compose.yml`. If the host's DNS answers for
+your own domains differently from the internet (a local rewrite, split-horizon DNS), set
+`DNS_SERVERS` to public resolvers so the DNS checks see the published records.
 
 To receive reports at all, your domains' DMARC records need a `rua=mailto:` address that ends up
 in the mailbox the fetcher reads.
