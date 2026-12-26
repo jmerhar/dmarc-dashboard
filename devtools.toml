@@ -78,12 +78,18 @@ ecosystem = "npm"
 directory = "/frontend"
 group = "frontend"
 comment = "The interface."
+# Named, so this group is as specific as the majors one and keeps every minor and patch release,
+# vitest and @vitest/coverage-v8 included, which must move together.
+update_types = ["minor", "patch"]
+# typescript-eslint accepts TypeScript below 6.1, so a TypeScript major waits for it.
+ignore = [{ dependency = "typescript", update_types = ["version-update:semver-major"] }]
 
 [[dependabot.update]]
 ecosystem = "pip"
 directory = "/backend"
 group = "backend"
 comment = "The backend's declared ranges; only a release outside one opens a pull request."
+update_types = ["minor", "patch"]
 
 # codecov.yml, generated from coverage.toml and this by `make devtools-fix`.
 [codecov]
