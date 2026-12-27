@@ -12,6 +12,7 @@ import gzip
 import io
 import logging
 import os
+import signal
 import time
 import zipfile
 from collections.abc import AsyncIterator, Iterator
@@ -1904,14 +1905,14 @@ async def test_run_forever_waits_for_the_schema_then_ticks_until_cancelled(
         if len(ticks) == 3:
             raise asyncio.CancelledError
 
-    async def sleep(delay: float) -> None:
+    async def pause(stop: asyncio.Event, delay: float) -> None:
         """Record the pause between ticks without waiting it out."""
         delays.append(delay)
         await real_sleep(0)
 
     monkeypatch.setattr(fetcher, "wait_for_current_schema", wait)
     monkeypatch.setattr(Fetcher, "tick", tick)
-    monkeypatch.setattr(asyncio, "sleep", sleep)
+    monkeypatch.setattr(fetcher, "_pause", pause)
 
     with (
         caplog.at_level(logging.INFO, logger="dmarc_dashboard.fetcher"),
@@ -1941,7 +1942,7 @@ async def test_a_tick_longer_than_the_interval_is_followed_at_once(
     async def tick(self: Fetcher) -> None:
         """Take no time of its own."""
 
-    async def sleep(delay: float) -> None:
+    async def pause(stop: asyncio.Event, delay: float) -> None:
         """Record the pause, then stop the loop."""
         delays.append(delay)
         await real_sleep(0)
@@ -1949,7 +1950,7 @@ async def test_a_tick_longer_than_the_interval_is_followed_at_once(
 
     monkeypatch.setattr(fetcher, "wait_for_current_schema", wait)
     monkeypatch.setattr(Fetcher, "tick", tick)
-    monkeypatch.setattr(asyncio, "sleep", sleep)
+    monkeypatch.setattr(fetcher, "_pause", pause)
     # The module's own view of the clock only: the event loop keeps the real one.
     monkeypatch.setattr(fetcher, "time", SimpleNamespace(monotonic=lambda: next(clock)))
 
@@ -2125,3 +2126,63 @@ def test_the_service_asks_the_named_dns_servers(settings, sessionmaker) -> None:
     assert service.dns_resolver._resolver.nameservers == ["192.0.2.53"]
     assert service.ptr_resolver._resolver.nameservers == ["192.0.2.53"]
     assert service.alerts is not None
+
+
+async def test_a_stop_request_ends_the_service_after_its_round(
+    wiring: Wiring, settings: Settings, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    stop = asyncio.Event()
+    ticks: list[int] = []
+
+    async def wait(url: str, location: Path, *, timeout: float) -> None:
+        """The schema is current."""
+
+    async def tick(self: Fetcher) -> None:
+        """Ask the service to stop during its second round."""
+        ticks.append(len(ticks))
+        if len(ticks) == 2:
+            stop.set()
+
+    async def pause(event: asyncio.Event, delay: float) -> None:
+        """No pause between rounds."""
+
+    monkeypatch.setattr(fetcher, "wait_for_current_schema", wait)
+    monkeypatch.setattr(Fetcher, "tick", tick)
+    monkeypatch.setattr(fetcher, "_pause", pause)
+
+    with caplog.at_level(logging.INFO, logger="dmarc_dashboard.fetcher"):
+        assert await fetcher.run_forever(settings, stop) == 0
+
+    assert ticks == [0, 1]
+    assert "fetcher stopped" in caplog.text
+    assert (len(wiring.closed), len(wiring.disposed)) == (1, 1)
+
+
+async def test_sigterm_stops_the_service_and_its_handler_goes_with_it(
+    wiring: Wiring, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def wait(url: str, location: Path, *, timeout: float) -> None:
+        """The schema is current."""
+
+    async def tick(self: Fetcher) -> None:
+        """Receive SIGTERM as docker stop sends it."""
+        os.kill(os.getpid(), signal.SIGTERM)
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(fetcher, "wait_for_current_schema", wait)
+    monkeypatch.setattr(Fetcher, "tick", tick)
+
+    assert await asyncio.wait_for(fetcher.run_forever(settings), 5) == 0
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+
+
+async def test_a_pause_ends_early_when_asked_to_stop() -> None:
+    stop = asyncio.Event()
+    started = time.monotonic()
+    await fetcher._pause(stop, 0.01)
+    assert time.monotonic() - started >= 0.01
+
+    stop.set()
+    started = time.monotonic()
+    await fetcher._pause(stop, 30)
+    assert time.monotonic() - started < 1

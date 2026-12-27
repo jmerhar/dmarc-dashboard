@@ -14,10 +14,12 @@ read is recorded as failed and passed over rather than read again on every round
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import ipaddress
 import logging
 import re
+import signal
 import time
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
@@ -70,6 +72,8 @@ from .models import (
 
 logger = logging.getLogger(__name__)
 
+#: The signals that stop the service between rounds.
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 #: How often the service looks at what is due, in seconds.
 TICK_SECONDS = 5.0
 #: How often each domain's DNS records are checked, and the geolocation databases refreshed.
@@ -718,31 +722,53 @@ async def check_dns_once(settings: Settings) -> int:
     return await _with_fetcher(settings, work)
 
 
-async def run_forever(settings: Settings) -> int:
-    """The service: wait for the web application's migrations, then tick until stopped."""
+async def run_forever(settings: Settings, stop: asyncio.Event | None = None) -> int:
+    """The service: wait for the web application's migrations, then tick until stopped.
+
+    SIGTERM and SIGINT set ``stop``: a round in progress finishes, and the service then exits at
+    once rather than sleeping out its tick. The service is the container's PID 1, which the
+    kernel never stops for a signal it has no handler for, so without one ``docker stop`` would
+    wait out its timeout and kill it.
+    """
     from .cli import require_migrations
 
-    require_migrations(settings)
-    logger.info("waiting for the database to reach the current schema")
-    await wait_for_current_schema(
-        settings.resolved_database_url, settings.alembic_dir, timeout=SCHEMA_WAIT_SECONDS
-    )
-    engine = create_engine(settings.resolved_database_url)
-    fetcher = build_fetcher(settings, create_sessionmaker(engine))
-    logger.info("fetcher started")
+    stop = stop or asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for signum in STOP_SIGNALS:
+        loop.add_signal_handler(signum, stop.set)
     try:
-        if interrupted := await fetcher.recover_interrupted():
-            logger.warning("marked %d interrupted fetch rounds failed", interrupted)
-        while True:
-            started = time.monotonic()
-            try:
-                await fetcher.tick()
-            except Exception:
-                logger.exception("fetcher tick failed; the next one tries again")
-            await asyncio.sleep(max(0.0, TICK_SECONDS - (time.monotonic() - started)))
+        require_migrations(settings)
+        logger.info("waiting for the database to reach the current schema")
+        await wait_for_current_schema(
+            settings.resolved_database_url, settings.alembic_dir, timeout=SCHEMA_WAIT_SECONDS
+        )
+        engine = create_engine(settings.resolved_database_url)
+        fetcher = build_fetcher(settings, create_sessionmaker(engine))
+        logger.info("fetcher started")
+        try:
+            if interrupted := await fetcher.recover_interrupted():
+                logger.warning("marked %d interrupted fetch rounds failed", interrupted)
+            while not stop.is_set():
+                started = time.monotonic()
+                try:
+                    await fetcher.tick()
+                except Exception:
+                    logger.exception("fetcher tick failed; the next one tries again")
+                await _pause(stop, max(0.0, TICK_SECONDS - (time.monotonic() - started)))
+        finally:
+            await fetcher.close()
+            await engine.dispose()
     finally:
-        await fetcher.close()
-        await engine.dispose()
+        for signum in STOP_SIGNALS:
+            loop.remove_signal_handler(signum)
+    logger.info("fetcher stopped")
+    return 0
+
+
+async def _pause(stop: asyncio.Event, seconds: float) -> None:
+    """Wait ``seconds``, or until ``stop`` is set."""
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(stop.wait(), seconds)
 
 
 def heartbeat_is_fresh(max_age_seconds: float = 120.0, path: Path = HEARTBEAT) -> bool:
